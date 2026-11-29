@@ -39,7 +39,7 @@ const cookie = (token, age) => `__Host-alumni=${token}; Path=/; HttpOnly; Secure
 const redirect = (url, headers = {}) => new Response(null, {status:303, headers:{Location:url,...headers}});
 const missing = () => new Response('Page unavailable', {status:404});
 const invalid = message => new Response(message, {status:400});
-const json = data => Response.json(data);
+const json = (data,status=200) => Response.json(data,{status});
 const destination = value => /^\/(?![\/\\])[^\r\n\\]*$/.test(String(value)) ? String(value) : '/';
 const str = (data, key, limit = 4000) => String(data.get(key) ?? '').trim().slice(0,limit);
 const profileKeys = ['life','city','company','education','dorm','family','nickname','interests','outsideWork','moment','firstDayAdvice','reunionStory','anythingElse','extra','prompt','printName'];
@@ -92,7 +92,7 @@ export default {
       if (!response.headers.has('Referrer-Policy')) response.headers.set('Referrer-Policy','strict-origin');
       if (!response.headers.has('Content-Security-Policy')) response.headers.set('Content-Security-Policy',"default-src 'none'; img-src 'self' blob: https://archives.iima.ac.in; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
       return response;
-    } catch (error) { if (env.DIAGNOSTICS === 'true') console.error(error.name, error.message);
+    } catch (error) { if (env.DIAGNOSTICS === 'true' || /^\/compose(?:\/|$)/.test(new URL(req.url).pathname)) console.error('Request failed',new URL(req.url).pathname,error.name,error.message);
       return new Response('The site could not complete that request. Please try again.', {status:500});
     }
   }
@@ -841,6 +841,25 @@ async function route(req, env, record, setViewer, ctx) {
     if (!row || row.hidden) return missing();
     return show(row.title,page.topic(row,await posts(`EXISTS(SELECT 1 FROM (SELECT ? AS id) topic_ref WHERE ${aboutTopic('topic_ref.id')})`,[row.id])));
   }
+  if (path==='/compose/check' && post) {
+    const f=await data(), ids=f.getAll('photoId').map(String), key=str(f,'id',50);
+    if(ids.length>300 || ids.some(x=>! /^[a-f0-9-]{36}$/.test(x))) return invalid('Invalid photo list.');
+    const original=await one('SELECT author FROM posts WHERE id=?',key);
+    const editing=f.get('editing')==='1';
+    if(original?.author===me&&!editing){const attached=await all('SELECT id FROM active_uploads WHERE post=? AND owner=?',key,me);return json({published:'/posts/'+key,attached:attached.map(p=>p.id)});}
+    if(editing&&original?.author!==me)return missing();
+    const rows=await all('SELECT id,post,object_key,digest FROM active_uploads WHERE owner=? AND id IN (SELECT value FROM json_each(?))',me,JSON.stringify(ids));
+    rows.sort((a,b)=>a.id.localeCompare(b.id));
+    const eligible=rows.filter(p=>!p.post||(editing&&p.post===key));
+    const ready=eligible.map(p=>p.id),missingObjects=[],unknown=[];
+    if(f.get('verifyStorage')==='1'){
+      const cursor=Math.max(0,Number(f.get('cursor'))||0);
+      const chunk=eligible.slice(cursor,cursor+20);
+      await Promise.all(chunk.map(async p=>{try{if(!p.post&&!await env.MEDIA.head(p.object_key))missingObjects.push(p.id);}catch{unknown.push(p.id);}}));
+      return json({ready:chunk.map(p=>p.id).filter(id=>!missingObjects.includes(id)&&!unknown.includes(id)),missingObjects,unknown,next:cursor+20<eligible.length?cursor+20:null});
+    }
+    const attached=rows.filter(p=>p.post&&p.post!==key); const matches=await all('SELECT DISTINCT u.id,p.post FROM active_uploads u JOIN active_uploads p ON p.owner=u.owner AND p.digest=u.digest AND p.post IS NOT NULL WHERE u.owner=? AND u.id IN (SELECT value FROM json_each(?)) AND p.post<>?',me,JSON.stringify(ids),key);return json({ready,missingObjects,conflicting:ids.filter(id=>!ready.includes(id)),attached:attached.map(p=>({id:p.id,post:p.post})),matches});
+  }
   if (path==='/compose/photo' && !post) {
     const row=await one('SELECT object_key,type FROM uploads WHERE id=? AND owner=? AND post IS NULL',u.searchParams.get('id'),me);
     if(!row)return missing();
@@ -850,8 +869,8 @@ async function route(req, env, record, setViewer, ctx) {
   if (path==='/compose/photo' && post) {
     const photoId=u.searchParams.get('id')||'';
     if (!/^[a-f0-9-]{36}$/.test(photoId)) return invalid('Photo unavailable.');
-    const previous=await one('SELECT owner,post FROM active_uploads WHERE id=?',photoId);
-    if (previous) return previous.owner===me && !previous.post ? json({id:photoId}) : missing();
+    const previous=await one('SELECT owner,post,object_key FROM active_uploads WHERE id=?',photoId);
+    if(previous){if(previous.owner!==me||previous.post)return missing();if(await env.MEDIA.head(previous.object_key))return json({id:photoId});return json({message:'Photo storage missing',unavailablePhotoIds:[photoId]},409);}
     if (!await limit('photo:'+me,60,360)) return new Response('Photo upload limit reached. Try again later.',{status:429});
     if (Number(req.headers.get('Content-Length'))>16*1024*1024) return invalid('Each photo must be 15 MB or smaller.');
     const file=(await data()).get('photo');
