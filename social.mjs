@@ -15,6 +15,11 @@ export const socialScript = String.raw`
     }finally{clearTimeout(timer);}
     if(response.status===429)throw new RequestError('Please wait a moment and try again.','rate');
     if(!response.ok){
+      if(response.status===409&&response.headers.get('Content-Type')?.includes('application/json')){
+        const details=await response.json();
+        const error=new RequestError(details.message||'Could not save.','server');
+        error.unavailablePhotoIds=details.unavailablePhotoIds;throw error;
+      }
       const text=(await response.text().catch(()=>'')).trim();
       throw new RequestError(text&&text.length<200&&!text.startsWith('<')?text:method==='GET'?'Could not load. Try again.':'Could not save. Try again.','server');
     }
@@ -287,7 +292,8 @@ export const socialScript = String.raw`
         move.disabled=index+offset<0||index+offset>=photos.length;
         move.onclick=()=>{[photos[index],photos[index+offset]]=[photos[index+offset],photos[index]];redrawPhotos(form);};item.append(move);
       }
-      const state=document.createElement('small');state.textContent=photo.existing?'Saved':photo.uploaded?'Uploaded':'Waiting to upload';item.append(state,remove);
+      if(photo.unavailable){item.style.outline='2px solid #e65b54';item.style.outlineOffset='-2px';}
+      const state=document.createElement('small');state.textContent=photo.unavailable?'Unavailable — remove or retry':photo.existing?'Saved':photo.uploaded?'Uploaded':'Waiting to upload';item.append(state,remove);
       return item;
     }));
     persistDraft(form);
@@ -704,6 +710,12 @@ export const socialScript = String.raw`
         const picker=form.elements.images;
         picker.disabled=true;
         form.querySelectorAll('input,textarea,button:not([type=submit])').forEach(control=>{control.disabled=true;});
+        for(const photo of draft.photos.filter(p=>p.unavailable)){
+          if(!photo.file)throw new Error('Remove the highlighted photos without local files, or add their originals again.');
+          const old=photo.id;photo.id=crypto.randomUUID();photo.uploaded=false;photo.unavailable=false;
+          if(draft.cover===old)draft.cover=photo.id;
+        }
+        await persistDraft(form);
         let done=draft.photos.filter(photo=>photo.uploaded).length;
         const pending=draft.photos.filter(photo=>!photo.uploaded);
         for(let start=0;start<pending.length;start+=3){
@@ -736,7 +748,15 @@ export const socialScript = String.raw`
         status.textContent='';draft.clearing=false;
         form.closest('dialog')?.close();
 
-      }catch(error){status.textContent=error.message;}
+      }catch(error){
+        if(Array.isArray(error.unavailablePhotoIds)&&error.unavailablePhotoIds.length){
+          const draft=drafts.get(form),bad=new Set(error.unavailablePhotoIds);
+          for(const photo of draft.photos){photo.unavailable=bad.has(photo.id);photo.selected=photo.unavailable;}
+          await persistDraft(form).catch(()=>{});
+          const missing=draft.photos.filter(p=>p.unavailable&&!p.file).length;
+          status.textContent=bad.size+' photo(s) unavailable. '+(missing?'Remove highlighted photos without local files or add their originals again. ':'Press Publish memory again to retry only highlighted photos. ')+'To skip them, use Remove selected photos.';
+        }else status.textContent=error.message;
+      }
       finally{delete form.dataset.saving;form.querySelectorAll('input,textarea,button').forEach(c=>c.disabled=false);redrawPhotos(form);}
       return;
     }

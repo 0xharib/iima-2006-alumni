@@ -900,7 +900,11 @@ async function route(req, env, record, setViewer, ctx) {
     if (selections.length>30) return invalid('Choose up to 30 tags.');
     if (staged.length) {
       const owned=await all(`SELECT id FROM active_uploads WHERE owner=? AND post IS NULL AND id IN (SELECT value FROM json_each(?))`,me,JSON.stringify(staged));
-      if (owned.length!==staged.length) return invalid('One or more photos are unavailable.');
+      if (owned.length!==staged.length) {
+        const available=new Set(owned.map(p=>p.id));
+        if(wantsJson) return Response.json({message:'Some photos need recovery.',unavailablePhotoIds:staged.filter(id=>!available.has(id))},{status:409});
+        return invalid('One or more photos are unavailable.');
+      }
     }
     const jobs = [sql('INSERT INTO posts(id,author,body,created) VALUES(?,?,?,?)',key,me,body||'Shared a photo.',now())];
     for (const selected of selections) {
