@@ -1,3 +1,4 @@
+import {reminderSubject,reminderBody} from './reunion-reminder.mjs';
 import {isMemorial, memorialName, memorialPhotos, memorialCSS} from './memorial.mjs';
 import {navigationLinks,mobileNavigation,mobileNavCSS} from './navigation.mjs';
 import { agenda, missingReunionDetails, outings, partySummary, reunionValues } from './reunion.mjs';
@@ -688,7 +689,25 @@ export const page={
     return `<p>${link('/admin?view=tools','Admin tools')} · ${link('/admin/analytics','Site analytics')} · ${link('/admin/memory-walls','Memory Wall Studio')} · ${link('/admin/export?kind=reunion','Download attendee logistics')}</p>
       <div class="admin-stats">${stats.map(([label,number,total])=>`<div><strong>${number} / ${total}</strong><span>${e(label)}</span></div>`).join('')}</div>
       <h2>Confirmed attendees</h2><p>See which critical details are missing, including sizes for everyone in the party.</p>
-      ${table(['Classmate','Details saved','Missing critical details'],attendees.map(row=>[row,row.saved?'Yes':'Tracker only',row.missing.join(', ')||'Complete']))}
+      <section id="reunion-reminders">
+      <div style="display:flex;flex-wrap:wrap;align-items:end;gap:.8rem;margin:1rem 0">
+        <label>Reunion Details<select data-filter><option value="all">All attendees (${attendees.length})</option><option value="pending">Not completed (${attendees.filter(r=>r.missing.length).length})</option><option value="complete">Completed (${attendees.filter(r=>!r.missing.length).length})</option></select></label>
+        <label class="check"><input type="checkbox" data-select-all> Select all incomplete shown</label>
+        <span data-count role="status"></span><button type="button" data-open disabled>Send reminder</button>
+      </div>
+      <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Select</th><th>Classmate</th><th>Details saved</th><th>Missing critical details</th></tr></thead><tbody>
+      ${attendees.map(row=>`<tr data-reunion-status="${row.missing.length?'pending':'complete'}"><td><input type="checkbox" value="${row.id}" data-name="${e(row.name)}" aria-label="Select ${e(row.name)}"${row.missing.length?'':' disabled'}></td><th scope="row">${link('/people/'+row.id,row.name)}</th><td>${row.saved?'Yes':'Tracker only'}</td><td>${e(row.missing.join(', ')||'Complete')}</td></tr>`).join('')}
+      </tbody></table></div>
+      <dialog aria-label="Reunion reminder composer" class="reunion-reminder-dialog" style="padding:1.2rem;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:12px;width:min(680px,92vw);max-height:90dvh;overflow:auto">
+        <h2>Send reunion reminder</h2><p data-progress role="status" style="overflow-wrap:anywhere"></p>
+        ${input('subject','Subject',reminderSubject,'maxlength="180"')}
+        ${area('message','Email message',reminderBody,'maxlength="6000" rows="14"')}
+        <p>Use {{firstName}} or {{name}} to personalize each email. Each person receives a separate email.</p>
+        <details><summary>Preview first recipient</summary><pre data-preview style="white-space:pre-wrap;font:inherit"></pre></details>
+        <ul data-results aria-live="polite"></ul>
+        <div style="display:flex;flex-wrap:wrap;gap:.5rem"><button type="button" data-send>Send</button><button type="button" data-cancel>Cancel</button></div>
+      </dialog><script src="/admin/reunion-reminder.js" defer></script>
+      </section>
       <h2>Classmate profiles</h2>
       ${table(['Classmate','Yearbook submitted','Profile details saved','Photo','Enriched information'],coverage.map(row=>[row,yes(row.submitted),yes(row.edited),yes(row.portrait||row.has_photos),yes(row.enriched)]))}`;
   },

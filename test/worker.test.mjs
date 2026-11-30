@@ -1446,3 +1446,40 @@ test('compose person associations survive D1 numeric binding for text and photo 
  assert.ok(!(await body(await call('/people/2',tagged))).includes('data-post="'+textId+'"'));
  assert.ok((await body(await call('/people/2',tagged))).includes('data-post="'+photoId+'"'));
 });
+
+test('reunion reminder filters and composer, admin-only personalized sending, retries and eligibility',async(t)=>{
+ const {call,session,sqlite,env}=fixture();
+ const admin=await session(1,'aaaa'),member=await session(2,'bbbb');
+ sqlite.exec("INSERT INTO reunion_tracker VALUES(2,'attending',0,0,1),(1,'declined',0,0,1)");
+ const html=await body(await call('/admin',admin));
+ assert.match(html,/Not completed \(1\)/);
+ assert.match(html,/data-name="Test Classmate"/);
+ assert.match(html,/placing orders for T-shirts, memorabilia/);
+ assert.match(html,/\{\{firstName\}\}/);
+ assert.equal((await call('/admin/reunion-reminder.js',member)).status,404);
+ const input={member:'2',campaign:crypto.randomUUID(),subject:'Reminder {{name}}',message:'Hi {{firstName}}, please complete your details.'};
+ assert.equal((await call('/admin/reunion-reminder',member,input)).status,404);
+ env.RESEND_API_KEY='mock';env.MAIL_FROM='Admin <admin@example.test>';
+ const calls=[];
+ t.mock.method(globalThis,'fetch',async(url,options)=>{
+  calls.push({url,options,body:JSON.parse(options.body)});
+  return new Response(JSON.stringify({id:'mail-1'}),{status:200});
+ });
+ assert.equal((await call('/admin/reunion-reminder',admin,{...input,message:'No personalization'})).status,400);
+ env.PREVIEW_LABEL='Preview';
+ assert.equal((await call('/admin/reunion-reminder',admin,input)).status,503);
+ delete env.PREVIEW_LABEL;
+ assert.equal((await (await call('/admin/reunion-reminder',admin,{...input,member:'1'})).json()).status,'skipped');
+ assert.equal(calls.length,0);
+ assert.equal((await (await call('/admin/reunion-reminder',admin,input)).json()).status,'sent');
+ assert.deepEqual(calls[0].body.to,['classmate@example.test']);
+ assert.equal(calls[0].body.subject,'Reminder Test Classmate');
+ assert.equal(calls[0].body.text,'Hi Test, please complete your details.');
+ assert.match(calls[0].options.headers['Idempotency-Key'],/^reunion-reminder\//);
+ assert.equal((await (await call('/admin/reunion-reminder',admin,input)).json()).status,'sent');
+ assert.equal(calls.length,1);
+ await call('/reunion',member,{shirt:'M',spouse:'0',children:'0',bothNights:'1'});
+ assert.equal((await (await call('/admin/reunion-reminder',admin,{...input,campaign:crypto.randomUUID()})).json()).status,'skipped');
+ assert.equal(calls.length,1);
+ assert.match(await body(await call('/admin',admin)),/Completed \(1\)/);
+});

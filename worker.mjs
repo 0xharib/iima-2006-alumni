@@ -1,3 +1,4 @@
+import {personalizeReminder,reminderScript} from './reunion-reminder.mjs';
 function memoryWallTabs(key){const keys=['activities','campus','reunion'];
     const descriptions={activities:['Campus activities','T-Nite, Chaos, Confluence and other campus events'],campus:['Campus life','Dorms, parties, ramps and everyday memories'],reunion:['2016 reunion','Ten-year reunion moments and old friends'],people:['People wall','Classmates today, with dorm and section']};
     return '<nav style="display:grid;grid-template-columns:repeat(4,minmax(145px,1fr));gap:8px;margin:16px 0;overflow-x:auto">'+keys.concat('people').map(k=>'<a href="/admin/memory-walls?wall='+k+'" style="display:block;min-width:0;overflow-wrap:anywhere;padding:12px;border:1px solid #b9a99a;border-radius:12px;text-decoration:none;background:'+(k===key?'#873f2d;color:white':'transparent;color:inherit')+'"><strong>'+descriptions[k][0]+'</strong><small style="display:block;margin-top:5px">'+descriptions[k][1]+'</small></a>').join('')+'</nav>';
@@ -1276,6 +1277,31 @@ async function route(req, env, record, setViewer, ctx) {
     const pages=await all(`SELECT path,count(*) AS total FROM site_events WHERE event='page_view' AND occurred>=?
       GROUP BY path ORDER BY total DESC,path LIMIT 20`,since);
     return show('Site analytics',page.analytics(totals,pages,events.slice(0,100),days,next));
+  }
+  if (path==='/admin/reunion-reminder.js' && admin && !post)
+    return new Response(reminderScript,{headers:{'Content-Type':'application/javascript; charset=utf-8'}});
+  if (path==='/admin/reunion-reminder' && admin && post) {
+    if(env.PREVIEW_LABEL || !env.RESEND_API_KEY || !env.MAIL_FROM)
+      return json({status:'failed',message:'Email sending is disabled in this environment.'},503);
+    const f=await data(), key=Number(f.get('member')), campaign=str(f,'campaign',40);
+    const subject=str(f,'subject',181), message=str(f,'message',6001);
+    if (!Number.isSafeInteger(key)||key<1||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(campaign)||
+        !subject||subject.length>180||/[\r\n]/.test(subject)||!message||message.length>6000||!(/\{\{(?:firstName|name)\}\}/.test(message)))
+      return json({status:'failed',message:'Invalid reminder draft.'},400);
+    const auditId='reunion-reminder/'+campaign+'/'+key;
+    if(await one('SELECT id FROM audit WHERE id=?',auditId))
+      return json({status:'sent',message:'Already accepted by email provider.'});
+    const row=await one(`SELECT r.name,t.spouse,t.children,t.both_nights,l.details FROM reunion_tracker t JOIN roster r ON r.id=t.member
+      LEFT JOIN reunion_logistics l ON l.member=t.member WHERE t.member=? AND t.status='attending'`,key);
+    if(!row||!missingReunionDetails(reunionValues(row,parse(row.details))).length)
+      return json({status:'skipped',message:'Skipped — no longer attending or details now complete.'});
+    const contact=await rosterEmail(key);
+    if(!contact)return json({status:'skipped',message:'Skipped — no unique usable email on file.'});
+    const mail=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json','Idempotency-Key':auditId},
+      body:JSON.stringify({from:env.MAIL_FROM,to:[contact.email.trim()],subject:personalizeReminder(subject,row.name),text:personalizeReminder(message,row.name)})}).catch(()=>null);
+    if(!mail?.ok)return json({status:'failed',message:'Email not confirmed by provider — retry safely.'},502);
+    await run('INSERT OR IGNORE INTO audit VALUES(?,?,?,?,?,?)',auditId,me,'reunion-reminder',String(key),'Provider accepted',now());
+    return json({status:'sent',message:'Accepted by email provider.'});
   }
   if (path==='/admin/export' && admin && !post) {
     if (u.searchParams.get('kind')==='reunion') return json((await all(`SELECT r.id,r.name,t.spouse,t.children,t.both_nights,l.details,l.updated
