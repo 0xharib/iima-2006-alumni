@@ -18,8 +18,8 @@ export function personalizeReminder(template,name) {
   return template.replaceAll('{{firstName}}',()=>name.trim().split(/\s+/)[0]).replaceAll('{{name}}',()=>name);
 }
 
-// Served as a same-origin external script under the existing CSP.
-export const reminderScript = '(' + function(){
+// Literal browser script: bundlers can inject server-only helpers into function.toString().
+export const reminderScript = String.raw`(function(){
   const panel=document.querySelector('#reunion-reminders');
   if(!panel)return;
   const find=s=>panel.querySelector(s);
@@ -83,4 +83,4 @@ export const reminderScript = '(' + function(){
     send.textContent='Retry '+failed.length+' failed / unconfirmed';send.disabled=!failed.length;
   });
   sync();
-}.toString()+')();';
+})();`;

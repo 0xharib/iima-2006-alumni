@@ -706,7 +706,7 @@ export const page={
         <details><summary>Preview first recipient</summary><pre data-preview style="white-space:pre-wrap;font:inherit"></pre></details>
         <ul data-results aria-live="polite"></ul>
         <div style="display:flex;flex-wrap:wrap;gap:.5rem"><button type="button" data-send>Send</button><button type="button" data-cancel>Cancel</button></div>
-      </dialog><script src="/admin/reunion-reminder.js" defer></script>
+      </dialog><script src="/admin/reunion-reminder.js?v=2" defer></script>
       </section>
       <h2>Classmate profiles</h2>
       ${table(['Classmate','Yearbook submitted','Profile details saved','Photo','Enriched information'],coverage.map(row=>[row,yes(row.submitted),yes(row.edited),yes(row.portrait||row.has_photos),yes(row.enriched)]))}`;
