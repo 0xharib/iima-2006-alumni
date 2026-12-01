@@ -1,3 +1,4 @@
+import {cleanPhoto} from './image-orientation.mjs';
 import {personalizeReminder,reminderScript} from './reunion-reminder.mjs';
 function memoryWallTabs(key){const keys=['activities','campus','reunion'];
     const descriptions={activities:['Campus activities','T-Nite, Chaos, Confluence and other campus events'],campus:['Campus life','Dorms, parties, ramps and everyday memories'],reunion:['2016 reunion','Ten-year reunion moments and old friends'],people:['People wall','Classmates today, with dorm and section']};
@@ -1411,42 +1412,6 @@ async function route(req, env, record, setViewer, ctx) {
     return redirect(action.startsWith('iimages-')?'/people/'+Number(target)+'#iimages-2006':path);
   }
   return missing();
-}
-
-function cleanPhoto(bytes) {
-  if (bytes[0]===255 && bytes[1]===216) {
-    const parts=[bytes.subarray(0,2)];
-    let offset=2;
-    while (offset+4<=bytes.length && bytes[offset]===255) {
-      const marker=bytes[offset+1];
-      if (marker===218 && bytes.at(-2)===255 && bytes.at(-1)===217) {
-        parts.push(bytes.subarray(offset));
-        return {bytes:joinBytes(parts),type:'image/jpeg'};
-      }
-      const length=bytes[offset+2]*256+bytes[offset+3];
-      if (length<2||offset+2+length>bytes.length) return null;
-      if (!(marker>=225&&marker<=239)&&marker!==254) parts.push(bytes.subarray(offset,offset+2+length));
-      offset+=2+length;
-    }
-  }
-  if ([137,80,78,71,13,10,26,10].every((byte,index)=>bytes[index]===byte)) {
-    const parts=[bytes.subarray(0,8)], view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
-    for (let offset=8;offset+12<=bytes.length;) {
-      const size=view.getUint32(offset), end=offset+size+12;
-      if (end>bytes.length) return null;
-      const type=String.fromCharCode(...bytes.subarray(offset+4,offset+8));
-      if (['IHDR','PLTE','IDAT','IEND','tRNS'].includes(type)) parts.push(bytes.subarray(offset,end));
-      if (type==='IEND') return {bytes:joinBytes(parts),type:'image/png'};
-      offset=end;
-    }
-  }
-  return null;
-}
-function joinBytes(parts) {
-  const joined = new Uint8Array(parts.reduce((size,part)=>size+part.length,0));
-  let offset=0;
-  for (const part of parts) {joined.set(part,offset);offset+=part.length;}
-  return joined;
 }
 
 // Variant generation shared by concurrent requests in this isolate, keyed by variant object key.
