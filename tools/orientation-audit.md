@@ -1,0 +1,11 @@
+# Orientation audit (PR 1)
+Read-only, offline inference. Do not run this from a public CI job or put inventory, credentials, manifest, or reports in Git. Use read-only D1 access and an R2 Object Read token scoped to the media bucket. Export the SQL results as JSON (Wrangler's JSON output or an array of rows). Example using an existing authorized shell:
+```sh
+npx wrangler d1 execute DB --remote --file tools/orientation-inventory.sql --json > /private/inventory.json
+python tools/orientation-audit.py --inventory /private/inventory.json --bucket iima-2006-alumni-media --endpoint https://ACCOUNT.r2.cloudflarestorage.com --model /private/models/det_10g.onnx --output /private/orientation-audit
+```
+Use the existing face-service Python requirements plus boto3; supply AWS credentials securely via the environment or your AWS profile. No face embeddings or recognition model are needed. Keep output on a private machine; report contains private photos. The SQLite manifest is keyed by original object key, ETag and detector version; rerun with the same output directory to skip unchanged successful scans. Failures are listed separately and retried. Treat candidates as suggestions only. Validate thresholds against known rotated and upright photos, including small group faces, before any apply operation.
+
+The reader lists R2 keys once and retrieves a fresh existing variant where available; it checks candidate rotations using the original, composes the result with existing EXIF including reflections, and proposes a JPEG orientation value. No writes to R2 or D1 occur. Images without strong face evidence go to review. A later PR must validate the original ETag, preserve IDs, handle face coordinates/dimensions and digests, invalidate variants and coordinate with face jobs before writing anything.
+
+Uploads retain a minimal orientation-only TIFF tag for JPEG and PNG rather than re-encode pixels; all other EXIF is still stripped by the existing sanitizer. This differs from physical pixel normalization and depends on EXIF-aware consumers. Before merging, verify all eight orientations on preview Worker original and WebP variants, profile and memory views, and downloads. If a renderer drops or ignores the tag, switch that path to explicit normalization. Existing thumbnails may remain incorrect until separately invalidated by the correction engine.
