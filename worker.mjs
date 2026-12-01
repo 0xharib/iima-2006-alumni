@@ -14,6 +14,7 @@ import { SCAN_ALL_PEOPLE, faceAdminData, faceCron, faceRoute, faceSchema, forget
 import { completedProfilesCTE } from './completion.mjs';
 import { iimagesSchema, setYearbookHidden, yearbookEntry, yearbookPhotoKey } from './iimages2006.mjs';
 
+import { reunionWorkbook } from './reunion-export.mjs';
 import { editReunionDetail, missingReunionDetails, reunionDetails, reunionValues } from './reunion.mjs';
 
 // Short-lived per-isolate cache, only reached after admin authorization.
@@ -1304,9 +1305,17 @@ async function route(req, env, record, setViewer, ctx) {
     return json({status:'sent',message:'Accepted by email provider.'});
   }
   if (path==='/admin/export' && admin && !post) {
-    if (u.searchParams.get('kind')==='reunion') return json((await all(`SELECT r.id,r.name,t.spouse,t.children,t.both_nights,l.details,l.updated
+    if (u.searchParams.get('kind')==='reunion') {
+      const rows = await all(`SELECT r.id,r.name,t.spouse,t.children,t.both_nights,l.details,l.updated
       FROM reunion_tracker t JOIN roster r ON r.id=t.member LEFT JOIN reunion_logistics l ON l.member=r.id
-      WHERE t.status='attending' ORDER BY r.name`)).map(({details,...row})=>({...row,details:details?parse(details):null})));
+      WHERE t.status='attending' ORDER BY r.name`);
+      const workbook = reunionWorkbook(rows.map(({details,...row})=>({...row,details:parse(details)})));
+      return new Response(workbook,{headers:{
+        'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'Content-Disposition':'attachment; filename="attendee-logistics.xlsx"',
+        'Cache-Control':'no-store',
+      }});
+    }
     if (u.searchParams.get('kind')==='pending') return json(await all(`SELECT r.id,r.name,c.email,m.mobile FROM roster r
       LEFT JOIN reminder_contacts c ON c.batchmate_id=r.id LEFT JOIN reminder_mobiles m ON m.batchmate_id=r.id
       WHERE NOT EXISTS(SELECT 1 FROM submissions s WHERE s.subject=r.id AND s.kind='self') ORDER BY r.name`));
