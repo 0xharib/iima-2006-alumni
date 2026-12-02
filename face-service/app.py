@@ -101,7 +101,24 @@ def analyse(data, mode):
 
 ORIENTATION_MODEL = "scrfd-orientation-v1"
 
-def orientation(data):
+def clearly_upright(face, short_side):
+    box, score, points = face
+    if score < .90 or min(box[2]-box[0], box[3]-box[1]) < max(32, .22*short_side):
+        return False
+    eyes = (points[0] + points[1]) / 2
+    mouth = (points[3] + points[4]) / 2
+    dx, dy = mouth - eyes
+    eye_width = np.linalg.norm(points[0]-points[1])
+    if eye_width < 12 or not .55*eye_width <= dy <= 1.8*eye_width or abs(dx) > .25*dy:
+        return False
+    # Eyes and mouth should both be roughly horizontal, nose between their midpoints.
+    return (abs(points[0][1]-points[1][1]) <= .20*eye_width
+            and abs(points[3][1]-points[4][1]) <= .25*eye_width
+            and eyes[1] < points[2][1] < mouth[1]
+            and abs(points[2][0]-eyes[0]) <= .30*eye_width)
+
+
+def orientation(data, quick=False):
     """Detector-only orientation scores in EXIF-corrected display space."""
     try:
         with Image.open(io.BytesIO(data)) as source:
@@ -110,6 +127,14 @@ def orientation(data):
     except Exception as error:
         raise ValueError("unreadable image") from error
     detector, _ = models
+    # Cheap, conservative positive-only shortcut. Unclear results fall back to the original four-angle algorithm.
+    if quick:
+        small = image.copy()
+        small.thumbnail((512, 512), Image.LANCZOS)
+        arr = np.ascontiguousarray(np.asarray(small)[:, :, ::-1])
+        found = _run(arr, detector)
+        if len(found) == 1 and clearly_upright(found[0], min(small.size)):
+            return {"model": ORIENTATION_MODEL, "status": "upright", "angle": 0}
     angles = (0, 90, 180, 270)
     scores = []
     for angle in angles:
@@ -167,7 +192,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not INFERENCE.acquire(blocking=False):
                     return self._send(429, {"error": "busy"})
                 try:
-                    result = orientation(data)
+                    result = orientation(data, quick=parse_qs(url.query).get("scan", ["thorough"])[0] == "quick")
                 finally:
                     INFERENCE.release()
             else:

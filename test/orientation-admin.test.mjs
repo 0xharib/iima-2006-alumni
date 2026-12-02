@@ -63,3 +63,32 @@ test('single image detector failure does not stall subsequent photos',async()=>{
  f.setStatus(500);const result=await (await f.call({action:'step'})).json();
  assert.equal(result.done,2);assert.equal(result.counts.error,2);assert.equal(result.retry,false);
 });
+
+test('old manifest resumes without rescanning completed images',async()=>{
+ const f=fixture();await f.call({action:'start',scope:'all'});
+ const [key,entry]=[...f.store][0],state=JSON.parse(entry.raw);
+ delete state.mode;state.rows[0].status='upright';state.rows[0].angle=0;
+ f.store.set(key,{...entry,raw:JSON.stringify(state)});
+ const result=await (await f.call({action:'step'})).json();
+ assert.equal(result.done,2);assert.equal(f.calls(),1);
+ const calls=f.calls();await f.call({action:'start',scope:'all',mode:'thorough'});
+ await f.call({action:'step'});assert.equal(f.calls(),calls);
+});
+test('two matcher shards run concurrently, while a busy shard stays pending',async()=>{
+ const f=fixture();await f.call({action:'start',scope:'all'});
+ let active=0,peak=0;const paths=[];
+ f.env.FACES.get=shard=>({fetch:async url=>{
+  paths.push(url);active++;peak=Math.max(peak,active);
+  await new Promise(r=>setTimeout(r,10));active--;
+  return Response.json({model:'scrfd-orientation-v1',status:'upright',angle:0},{status:shard==='matcher-1'?429:200});
+ }});
+ const result=await (await f.call({action:'step'})).json();
+ assert.equal(peak,2);assert.equal(result.done,1);assert.equal(result.retry,false);
+ assert.ok(paths.every(p=>p.endsWith('?scan=quick')));
+});
+test('thorough mode passes through without invalidating unchanged results',async()=>{
+ const f=fixture();await f.call({action:'start',scope:'all',mode:'thorough'});let paths=[];
+ f.env.FACES.get=()=>({fetch:async url=>{paths.push(url);return Response.json({model:'scrfd-orientation-v1',status:'upright',angle:0});}});
+ const result=await (await f.call({action:'step'})).json();assert.equal(result.mode,'thorough');assert.equal(result.done,2);
+ assert.ok(paths.every(p=>p.endsWith('?scan=thorough')));
+});
