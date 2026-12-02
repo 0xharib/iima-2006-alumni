@@ -99,6 +99,42 @@ def analyse(data, mode):
     return {"model": MODEL, "width": w, "height": h, "faces": faces}
 
 
+ORIENTATION_MODEL = "scrfd-orientation-v1"
+
+def orientation(data):
+    """Detector-only orientation scores in EXIF-corrected display space."""
+    try:
+        with Image.open(io.BytesIO(data)) as source:
+            image = ImageOps.exif_transpose(source).convert("RGB")
+        image.thumbnail((768, 768), Image.LANCZOS)
+    except Exception as error:
+        raise ValueError("unreadable image") from error
+    detector, _ = models
+    angles = (0, 90, 180, 270)
+    scores = []
+    for angle in angles:
+        rotated = image.rotate(-angle, expand=True)
+        arr = np.ascontiguousarray(np.asarray(rotated)[:, :, ::-1])
+        votes = []
+        for box, score, points in detect(arr, detector):
+            if score < .65 or min(box[2]-box[0], box[3]-box[1]) < 18:
+                continue
+            eyes = (points[0] + points[1]) / 2
+            mouth = (points[3] + points[4]) / 2
+            dx, dy = mouth - eyes
+            eye_width = np.linalg.norm(points[0]-points[1])
+            if eye_width >= 3 and dy >= .35*eye_width and abs(dx) <= .65*dy:
+                votes.append(score)
+        scores.append(sum(votes))
+    ranked = sorted(range(4), key=lambda i: scores[i], reverse=True)
+    best, second = ranked[:2]
+    win, runner = scores[best], scores[second]
+    confident = win >= .75 and win >= 1.8*runner and win-runner >= .45
+    return {"model": ORIENTATION_MODEL,
+            "status": ("upright" if best == 0 else "candidate") if confident else "review",
+            "angle": angles[best] if confident else None}
+
+
 class Handler(BaseHTTPRequestHandler):
     def _send(self, status, payload):
         body = json.dumps(payload).encode()
@@ -116,18 +152,27 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         url = urlparse(self.path)
-        if url.path != "/faces":
+        if url.path not in ("/faces", "/orientation"):
             return self._send(404, {"error": "not found"})
         mode = parse_qs(url.query).get("mode", ["photo"])[0]
-        if mode not in ("photo", "portrait"):
+        if url.path == "/faces" and mode not in ("photo", "portrait"):
             return self._send(400, {"error": "unknown mode"})
         length = int(self.headers.get("Content-Length") or 0)
         if not 0 < length <= 20 * 1024 * 1024:
             return self._send(400, {"error": "unreadable image"})
         data = self.rfile.read(length)
         try:
-            with INFERENCE:
-                result = analyse(data, mode)
+            if url.path == "/orientation":
+                # Never queue behind recognition; yield to the existing face pipeline.
+                if not INFERENCE.acquire(blocking=False):
+                    return self._send(429, {"error": "busy"})
+                try:
+                    result = orientation(data)
+                finally:
+                    INFERENCE.release()
+            else:
+                with INFERENCE:
+                    result = analyse(data, mode)
             return self._send(200, result)
         except ValueError:
             return self._send(400, {"error": "unreadable image"})
@@ -146,3 +191,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
