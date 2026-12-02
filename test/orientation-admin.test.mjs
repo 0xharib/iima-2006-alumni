@@ -51,3 +51,15 @@ test('admin script is valid JavaScript',async()=>{
  const r=await orientationRoute(new Request('https://example.test/admin/image-orientation.js'),{},()=>{});
  const script=await r.text();assert.doesNotThrow(()=>new Function(script));
 });
+
+test('missing endpoint reports actionable failure without losing pending images',async()=>{
+ const f=fixture();await f.call({action:'start',scope:'all'});
+ f.setStatus(404);const result=await (await f.call({action:'step'})).json();
+ assert.equal(result.blocked,true);assert.match(result.detail,/404/);assert.equal(result.done,0);
+ f.setStatus(200);assert.equal((await (await f.call({action:'step'})).json()).done,2);
+});
+test('single image detector failure does not stall subsequent photos',async()=>{
+ const f=fixture();await f.call({action:'start',scope:'all'});
+ f.setStatus(500);const result=await (await f.call({action:'step'})).json();
+ assert.equal(result.done,2);assert.equal(result.counts.error,2);assert.equal(result.retry,false);
+});

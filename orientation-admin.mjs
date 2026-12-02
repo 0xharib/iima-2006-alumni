@@ -86,9 +86,12 @@ async function detect(env,bytes,key) {
   let sum=0;for(const ch of key)sum+=ch.charCodeAt(0);
   const reply=env.FACE_SERVICE_URL?await fetch(env.FACE_SERVICE_URL.replace(/\/$/,'')+path,init):
     await env.FACES.get(env.FACES.idFromName('matcher-'+(sum%2))).fetch('https://faces'+path,init);
-  if(reply.status===429||reply.status===503||reply.status===404)return {defer:true};
+  if(reply.status===429)return {defer:true,reason:'Face detector is busy with recognition'};
+  if(reply.status===503)return {defer:true,reason:'Face detector is starting or unavailable (HTTP 503)'};
+  if(reply.status===404)throw new Error('Orientation endpoint not deployed (HTTP 404)');
   if(reply.status===400)return {status:'error',reason:'Unreadable image'};
-  if(!reply.ok)throw new Error('Detector unavailable');
+  if(reply.status===500)return {status:'error',reason:'Detector could not analyse this image (HTTP 500)'};
+  if(!reply.ok)throw new Error('Detector returned HTTP '+reply.status);
   const x=await reply.json();
   if(x.model!==MODEL||!['upright','candidate','review'].includes(x.status)||
      (x.status==='candidate'&&![90,180,270].includes(x.angle))||
@@ -123,7 +126,7 @@ export async function orientationRoute(req,env,show) {
   const locked={...state,leaseUntil:Date.now()+LEASE,leaseId:crypto.randomUUID()};
   const lease=await save(env.MEDIA,locked,current.etag);
   if(!lease)return response({error:'Another scan is running'},409);
-  let deferred=false;
+  let deferred=false,detail=null,blocked=false;
   for(const row of todo){
     try{
       if(row.size>LIMIT){row.status='review';row.reason='Original exceeds detector size limit';continue;}
@@ -131,13 +134,13 @@ export async function orientationRoute(req,env,show) {
       if(!original||!original.body){row.status='error';row.reason='Image changed; start a fresh scan';continue;}
       const bytes=await original.arrayBuffer();
       const result=await detect(env,bytes,row.key);
-      if(result.defer){deferred=true;break;}
+      if(result.defer){deferred=true;detail=result.reason;break;}
       Object.assign(row,result);
-    }catch{deferred=true;break;}
+    }catch(error){blocked=true;detail=String(error?.message||'Unknown scan error').slice(0,240);break;}
   }
   state.leaseUntil=0;state.updated=Date.now();delete state.leaseId;
   if(!await save(env.MEDIA,state,lease.etag))return response({error:'Scan lease changed; resume from saved progress'},409);
-  return response({...summary(state,page,filter),retry:deferred});
+  return response({...summary(state,page,filter),retry:deferred,blocked,detail});
 }
 
 const adminHTML=`<p><a href="/admin">Back to admin</a></p>
@@ -156,10 +159,10 @@ const api='/admin/image-orientation/api';
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 async function request(body){const query='?page='+page+'&filter='+encodeURIComponent(filter);
  const r=await fetch(api+query,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});
- const x=await r.json();if(!r.ok&&!(r.status===409&&x.retry))throw Error(x.error||'Request failed');return x;}
+ let x;try{x=await r.json();}catch{throw Error('Scan API returned HTTP '+r.status+' instead of JSON');}if(!r.ok&&!(r.status===409&&x.retry))throw Error(x.error||'Request failed');return x;}
 function buttons(){el('start').disabled=running;el('resume').disabled=running||!last?.started||last.done>=last.total;el('pause').disabled=!running;}
 function draw(x){if(!last||running)el('scope').value=x.scope;last=x;el('progress').max=x.total||1;el('progress').value=x.done;
- el('status').textContent=x.started?x.done+' / '+x.total+' scanned · '+(x.counts.upright||0)+' upright · '+(x.counts.candidate||0)+' suggested · '+(x.counts.review||0)+' uncertain · '+(x.counts.error||0)+' errors'+(x.retry?' · Waiting for face service':''):'No scans yet.';
+ el('status').textContent=x.started?x.done+' / '+x.total+' scanned · '+(x.counts.upright||0)+' upright · '+(x.counts.candidate||0)+' suggested · '+(x.counts.review||0)+' uncertain · '+(x.counts.error||0)+' errors'+(x.detail?' · '+x.detail:x.retry?' · Waiting for another batch':''):'No scans yet.';
  const signature=JSON.stringify([page,filter,x.items]);if(signature!==rendered){rendered=signature;const list=el('results');list.replaceChildren();for(const item of x.items){const card=document.createElement('article');card.style.cssText='border:1px solid var(--line,#ccc);border-radius:12px;padding:12px;margin:12px 0';
  const heading=document.createElement('strong');heading.textContent=item.label+' — '+item.category;card.append(heading);
  const note=document.createElement('p');note.textContent=item.angle?('Suggested: '+item.angle+'° clockwise'):(item.reason||item.status);card.append(note);
@@ -170,12 +173,11 @@ function draw(x){if(!last||running)el('scope').value=x.scope;last=x;el('progress
  card.append(pair);list.append(card);}
  if(!x.items.length){const p=document.createElement('p');p.textContent='No results in this category.';list.append(p);}}
  el('page').textContent=x.pages?'Page '+(page+1)+' of '+x.pages:'No pages';el('prev').disabled=page===0;el('next').disabled=page+1>=x.pages;buttons();}
- async function refresh(){try{draw(await request());}catch(e){el('status').textContent=e.message;}}
- async function run(start){if(running)return;running=true;const token=++generation;buttons();try{
- if(start){page=0;draw(await request({action:'start',scope:el('scope').value}));}
- else draw(await request());
- let retries=0;while(running&&generation===token&&last.done<last.total){const x=await request({action:'step'});if(generation!==token)return;draw(x);if(x.retry){if(++retries>=10)throw Error('Face service busy or unavailable. Resume later.');await wait(3000);}else{retries=0;await wait(250);}}
- }catch(e){el('status').textContent='Paused: '+e.message;}finally{if(generation===token){running=false;buttons();}}}
- el('start').onclick=()=>run(true);el('resume').onclick=()=>run(false);el('pause').onclick=()=>{running=false;++generation;buttons();};
+ async function refresh(){const token=generation;try{const x=await request();if(token===generation&&!running)draw(x);}catch(e){if(token===generation&&!running)el('status').textContent=e.message;}}
+ async function run(start){if(running)return;running=true;const token=++generation;buttons();el('status').textContent=start?'Preparing photo inventory…':'Loading saved scan…';try{
+ const initial=start?await request({action:'start',scope:el('scope').value}):await request();if(generation!==token)return;page=0;draw(initial);
+ let retries=0;while(running&&generation===token&&last.done<last.total){el('status').textContent=last.done+' / '+last.total+' scanned · Checking next batch…';const x=await request({action:'step'});if(generation!==token)return;draw(x);if(x.blocked)throw Error(x.detail||'Scan blocked');if(x.retry){if(++retries>=10)throw Error((x.detail||'Face service busy')+'. Resume later.');await wait(3000);}else{retries=0;await wait(250);}}
+ }catch(e){if(generation===token)el('status').textContent='Paused: '+e.message;}finally{if(generation===token){running=false;buttons();}}}
+ el('start').onclick=()=>run(true);el('resume').onclick=()=>run(false);el('pause').onclick=()=>{running=false;++generation;el('status').textContent='Paused. Resume to continue from saved progress.';buttons();};
  el('filter').onchange=()=>{filter=el('filter').value;page=0;refresh();};el('prev').onclick=()=>{page--;refresh();};el('next').onclick=()=>{page++;refresh();};refresh();
 })();`;
