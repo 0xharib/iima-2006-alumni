@@ -1,3 +1,4 @@
+import {orientationRoute} from './orientation-admin.mjs';
 import {cleanPhoto} from './image-orientation.mjs';
 import {personalizeReminder,reminderScript} from './reunion-reminder.mjs';
 function memoryWallTabs(key){const keys=['activities','campus','reunion'];
@@ -324,6 +325,10 @@ async function route(req, env, record, setViewer, ctx) {
       instr(lower(name||' '||nickname),lower(?))>0 ORDER BY name LIMIT 12`,me,q));
   }
   const admin = member.role === 'admin';
+  if(path==='/admin/image-orientation'||path==='/admin/image-orientation.js'||path==='/admin/image-orientation/api') {
+    if(!admin)return missing();
+    return orientationRoute(req,env,show);
+  }
   const faceResponse = await faceRoute({req,env,me,path,post});
   if (faceResponse) return faceResponse;
   let completionPromise;
