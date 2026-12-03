@@ -258,7 +258,9 @@ async function route(req, env, record, setViewer, ctx) {
     if (contact && env.RESEND_API_KEY) {
       const raw = id()+id();
       await run('INSERT INTO login_links VALUES(?,?,?,?)',await hash(raw),key,now()+2*60*60*1000,destination(f.get('next')));
-      const link = new URL('/verify#token='+raw,env.SITE_ORIGIN || u.origin);
+      const allowedOrigins = new Set([env.SITE_ORIGIN, 'https://iima-2006-alumni.arun-devanathan.workers.dev']);
+      const loginOrigin = allowedOrigins.has(u.origin) ? u.origin : (env.SITE_ORIGIN || 'https://iima-2006-alumni.arun-devanathan.workers.dev');
+      const link = new URL('/verify#token='+raw,loginOrigin);
       const mail = await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json'},
         body:JSON.stringify({from:env.MAIL_FROM,to:[contact.email.trim()],subject:'Sign in to IIMA Class of 2006',text:'You requested a sign-in link for the IIMA Class of 2006 alumni site.\n\n'+link.href+'\n\nThis link works once and expires in 2 hours. If you did not request it, you can ignore this email.'})}).catch(()=>null);
       await record(mail?.ok?'email_accepted':'email_failed',null,'/request-link');
