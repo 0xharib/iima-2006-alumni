@@ -416,6 +416,15 @@ export const page={
           row('departureTime','Departure time',values.departureTime,null,'time'))}
         </details>
       </section>`:''}
+      ${!tracker? `<section class="reunion-section" id="memorabilia-sizes"><h2>Memorabilia Kit – T-shirt Sizes</h2>
+        <p>If you are purchasing the reunion memorabilia kit separately, please provide your T-shirt sizes. All selections are optional and do not confirm an order.</p>
+        ${showSaved?'<p class="reunion-saved" role="status">Your T-shirt preferences are saved.</p>':''}
+        ${group('Your T-shirt',row('merchShirt','Your T-shirt size',saved?.merch?.shirt))}
+        ${group('Optional add-ons',row('merchSpouse','Spouse T-shirt',saved?.merch?.spouse,yesNo)+
+          (saved?.merch?.spouse==='1'?row('merchSpouseShirt','Spouse T-shirt size',saved?.merch?.spouseShirt):'')+
+          row('merchChildren','Number of kids’ T-shirts',saved?.merch?.children,[['','Choose an option'],['0','None'],['1','1 child'],['2','2 children']])+
+          Array.from({length:Number(saved?.merch?.children)||0},(_,i)=>row('merchKid'+i,'Child '+(i+1)+' T-shirt size',saved?.merch?.kids?.[i])).join(''))}
+      </section>`:''}
       <section class="reunion-section" id="reunion-attendees"><h2>Classmates attending</h2>${directory}</section>
 
     </div>`;

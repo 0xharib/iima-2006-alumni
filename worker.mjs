@@ -614,7 +614,22 @@ async function route(req, env, record, setViewer, ctx) {
       for (let attempt=0;attempt<3;attempt++) {
         const tracker = await one(`SELECT t.*,l.details AS saved_details FROM reunion_tracker t
           LEFT JOIN reunion_logistics l ON l.member=t.member WHERE t.member=? AND t.status='attending'`,me);
-        if (!tracker) return new Response('Reunion details are available to confirmed attendees.',{status:403});
+        if (!tracker) {
+          if (!['merchShirt','merchSpouse','merchSpouseShirt','merchChildren','merchKid0','merchKid1'].includes(key)) return new Response('Reunion details are available to confirmed attendees.',{status:403});
+          const existing=await one('SELECT details FROM reunion_logistics WHERE member=?',me);
+          const previous=parse(existing?.details)||{}, merch={...previous.merch}, value=str(f,'value',120).trim();
+          if(key==='merchShirt') merch.shirt=value;
+          if(key==='merchSpouse') {if(!['','0','1'].includes(value))return invalid('Choose an available option.');merch.spouse=value;if(value!=='1')merch.spouseShirt='';}
+          if(key==='merchSpouseShirt'){if(merch.spouse!=='1')return invalid('Select spouse T-shirt first.');merch.spouseShirt=value;}
+          if(key==='merchChildren'){if(!['','0','1','2'].includes(value))return invalid('Choose an available option.');merch.children=value;merch.kids=(merch.kids||[]).slice(0,Number(value));}
+          if(key.startsWith('merchKid')){const i=Number(key.slice(-1));if(i>=Number(merch.children||0))return invalid('Select number of children first.');merch.kids=[...(merch.kids||[])];merch.kids[i]=value;}
+          const result=await one(`INSERT INTO reunion_logistics(member,details,updated)
+            SELECT id,?,? FROM roster WHERE id=? AND NOT EXISTS(SELECT 1 FROM reunion_tracker WHERE member=? AND status='attending')
+            ON CONFLICT(member) DO UPDATE SET details=excluded.details,updated=excluded.updated
+            WHERE reunion_logistics.details IS ? RETURNING member`,JSON.stringify({...previous,merch}),now(),me,me,existing?.details??null);
+          if(result)return redirect('/reunion?saved=1#memorabilia-sizes');
+          continue;
+        }
         const details = key ? editReunionDetail(tracker,parse(tracker.saved_details),key,str(f,'value',120)) : reunionDetails(f);
         if (!details) return invalid('Choose an available reunion field.');
         if (details.arrivalDate && details.departureDate && details.departureDate < details.arrivalDate)
@@ -622,7 +637,7 @@ async function route(req, env, record, setViewer, ctx) {
         const result = await one(`INSERT INTO reunion_logistics(member,details,updated)
           SELECT member,?,? FROM reunion_tracker WHERE member=? AND status='attending'
           ON CONFLICT(member) DO UPDATE SET details=excluded.details,updated=excluded.updated
-          WHERE reunion_logistics.details IS ? RETURNING member`,JSON.stringify(details),now(),me,tracker.saved_details ?? null);
+          WHERE reunion_logistics.details IS ? RETURNING member`,JSON.stringify({...details,...(parse(tracker.saved_details)?.merch?{merch:parse(tracker.saved_details).merch}:{})}),now(),me,tracker.saved_details ?? null);
         if (result) return redirect('/reunion?saved=1#'+(key==='children' && Number(details.children)>0?'reunion-children':'reunion-details'));
       }
       return new Response('Your reunion details changed. Reload the page and try again.',{status:409});
@@ -693,7 +708,7 @@ async function route(req, env, record, setViewer, ctx) {
     const directory = page.directory(attendees,attendanceNames,q,status,dorms,dorm,reunion,sections,section,catchup,reunionReturn,reunion?attendees.length:total,nextPage);
     if (!reunion) return show('Classmates',directory);
     const tracker = await one("SELECT * FROM reunion_tracker WHERE member=? AND status='attending'",me);
-    const saved = tracker && await one('SELECT details FROM reunion_logistics WHERE member=?',me);
+    const saved = await one('SELECT details FROM reunion_logistics WHERE member=?',me);
     return renderPage('December reunion',page.reunion(member,tracker,saved && parse(saved.details),directory,u.searchParams.get('saved')==='1'),member,{home:true});
   }
   const person = path.match(/^\/people\/(\d+)$/);
@@ -1317,7 +1332,9 @@ async function route(req, env, record, setViewer, ctx) {
       const rows = await all(`SELECT r.id,r.name,t.spouse,t.children,t.both_nights,l.details,l.updated
       FROM reunion_tracker t JOIN roster r ON r.id=t.member LEFT JOIN reunion_logistics l ON l.member=r.id
       WHERE t.status='attending' ORDER BY r.name`);
-      const workbook = reunionWorkbook(rows.map(({details,...row})=>({...row,details:parse(details)})));
+      const merchRows=await all(`SELECT r.id,r.name,l.details,l.updated FROM reunion_logistics l JOIN roster r ON r.id=l.member
+        WHERE NOT EXISTS(SELECT 1 FROM reunion_tracker t WHERE t.member=r.id AND t.status='attending') AND json_type(l.details,'$.merch')='object' ORDER BY r.name`);
+      const workbook = reunionWorkbook(rows.map(({details,...row})=>({...row,details:parse(details)})),merchRows.map(({details,...row})=>({...row,merch:parse(details)?.merch})));
       return new Response(workbook,{headers:{
         'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         'Content-Disposition':'attachment; filename="attendee-logistics.xlsx"',
