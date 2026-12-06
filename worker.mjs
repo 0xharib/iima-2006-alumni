@@ -614,19 +614,20 @@ async function route(req, env, record, setViewer, ctx) {
       for (let attempt=0;attempt<3;attempt++) {
         const tracker = await one(`SELECT t.*,l.details AS saved_details FROM reunion_tracker t
           LEFT JOIN reunion_logistics l ON l.member=t.member WHERE t.member=? AND t.status='attending'`,me);
-        if (!tracker) {
+        if (!tracker || key.startsWith('merch')) {
           if (!['merchShirt','merchSpouse','merchSpouseShirt','merchChildren','merchKid0','merchKid1'].includes(key)) return new Response('Reunion details are available to confirmed attendees.',{status:403});
           const existing=await one('SELECT details FROM reunion_logistics WHERE member=?',me);
           const previous=parse(existing?.details)||{}, merch={...previous.merch}, value=str(f,'value',120).trim();
+          if(tracker){const v=reunionValues(tracker,previous); const max=Math.max(0,2-Number(v.children)); if(key==='merchShirt'||(key.startsWith('merchSpouse')&&v.spouse==='1')||(key==='merchChildren'&&Number(value)>max)||(key.startsWith('merchKid')&&Number(key.slice(-1))>=max))return invalid('Use reunion details for attending family members.');}
           if(key==='merchShirt') merch.shirt=value;
           if(key==='merchSpouse') {if(!['','0','1'].includes(value))return invalid('Choose an available option.');merch.spouse=value;if(value!=='1')merch.spouseShirt='';}
           if(key==='merchSpouseShirt'){if(merch.spouse!=='1')return invalid('Select spouse T-shirt first.');merch.spouseShirt=value;}
           if(key==='merchChildren'){if(!['','0','1','2'].includes(value))return invalid('Choose an available option.');merch.children=value;merch.kids=(merch.kids||[]).slice(0,Number(value));}
           if(key.startsWith('merchKid')){const i=Number(key.slice(-1));if(i>=Number(merch.children||0))return invalid('Select number of children first.');merch.kids=[...(merch.kids||[])];merch.kids[i]=value;}
           const result=await one(`INSERT INTO reunion_logistics(member,details,updated)
-            SELECT id,?,? FROM roster WHERE id=? AND NOT EXISTS(SELECT 1 FROM reunion_tracker WHERE member=? AND status='attending')
+            SELECT id,?,? FROM roster WHERE id=? AND (EXISTS(SELECT 1 FROM reunion_tracker WHERE member=? AND status='attending'))=?
             ON CONFLICT(member) DO UPDATE SET details=excluded.details,updated=excluded.updated
-            WHERE reunion_logistics.details IS ? RETURNING member`,JSON.stringify({...previous,merch}),now(),me,me,existing?.details??null);
+            WHERE reunion_logistics.details IS ? RETURNING member`,JSON.stringify({...previous,merch}),now(),me,me,tracker?1:0,existing?.details??null);
           if(result)return redirect('/reunion?saved=1#memorabilia-sizes');
           continue;
         }
@@ -1333,8 +1334,8 @@ async function route(req, env, record, setViewer, ctx) {
       FROM reunion_tracker t JOIN roster r ON r.id=t.member LEFT JOIN reunion_logistics l ON l.member=r.id
       WHERE t.status='attending' ORDER BY r.name`);
       const merchRows=await all(`SELECT r.id,r.name,l.details,l.updated FROM reunion_logistics l JOIN roster r ON r.id=l.member
-        WHERE NOT EXISTS(SELECT 1 FROM reunion_tracker t WHERE t.member=r.id AND t.status='attending') AND json_type(l.details,'$.merch')='object' ORDER BY r.name`);
-      const workbook = reunionWorkbook(rows.map(({details,...row})=>({...row,details:parse(details)})),merchRows.map(({details,...row})=>({...row,merch:parse(details)?.merch})));
+        WHERE json_type(l.details,'$.merch')='object' ORDER BY r.name`);
+      const workbook = reunionWorkbook(rows.map(({details,...row})=>({...row,details:parse(details)})),merchRows.map(({details,...row})=>{const attendee=rows.find(a=>a.id===row.id);const saved=parse(details);const m={...saved?.merch};if(attendee){const v=reunionValues(attendee,saved);m.shirt='';if(v.spouse==='1'){m.spouse='';m.spouseShirt='';}m.children=String(Math.min(Number(m.children)||0,Math.max(0,2-Number(v.children))));}return {...row,merch:m};}).filter(row=>row.merch.shirt||row.merch.spouse==='1'||Number(row.merch.children)>0||!rows.some(a=>a.id===row.id)));
       return new Response(workbook,{headers:{
         'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         'Content-Disposition':'attachment; filename="attendee-logistics.xlsx"',
