@@ -393,7 +393,7 @@ export const page={
         ${group('Optional add-ons',(!tracker||values.spouse!=='1'?row('merchSpouse','Spouse T-shirt',saved?.merch?.spouse,yesNo)+
           (saved?.merch?.spouse==='1'?row('merchSpouseShirt','Spouse T-shirt size',saved?.merch?.spouseShirt):''):'')+
           (!tracker||Number(values.children)<2?row('merchChildren','Number of kids’ T-shirts',saved?.merch?.children,[['','Choose an option'],['0','None'],['1','1 child'],['2','2 children']].filter(([n])=>!tracker||!n||Number(n)<=2-Number(values.children)))+
-          Array.from({length:Math.min(Number(saved?.merch?.children)||0,tracker?Math.max(0,2-Number(values.children)):2)},(_,i)=>row('merchKid'+i,'Child '+(i+1)+' T-shirt size',saved?.merch?.kids?.[i])).join(''):'')}
+          Array.from({length:Math.min(Number(saved?.merch?.children)||0,tracker?Math.max(0,2-Number(values.children)):2)},(_,i)=>row('merchKid'+i,'Child '+(i+1)+' T-shirt size',saved?.merch?.kids?.[i])).join(''):''))}
       </section>`:''}
       <section class="reunion-section" id="reunion-agenda"><h2>Reunion agenda</h2>
         <div class="reunion-days">${agenda.map(([date,theme,iso,rows,parallel])=>`<details>
