@@ -111,3 +111,5 @@ export const agenda = [
     ['12 noon','Check-out','']
   ],[]]
 ];
+
+export const performerCategories = ['Self','Spouse','Child','Group'];

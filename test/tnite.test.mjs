@@ -1,0 +1,36 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {fixture,body} from './fixture.mjs';
+
+test('attendee signup, privacy, review, competition counts, editing and withdrawal',async()=>{
+  const {env,sqlite,session,call}=fixture();
+  Object.assign(env,{TNITE_PREVIEW:'1',PREVIEW_LABEL:'Preview'});
+  sqlite.exec("INSERT INTO reunion_tracker(member,status) VALUES (2,'attending')");
+  sqlite.exec(readFileSync(new URL('../fixtures/tnite-preview.sql',import.meta.url),'utf8'));
+  const teams=Object.fromEntries(['A','B','C','D'].map((s,i)=>[s,{lead:String(3+i),cry:'Join us',acts:'',photo:'',second:''}]));
+  sqlite.prepare("UPDATE tnite_state SET live=?,action='publish',changed=0,revision=1,actor=1").run(JSON.stringify({teams,signup:true}));
+  sqlite.exec('INSERT INTO tnite_editors VALUES(1)');
+  const [owner,lead,other,admin]=await Promise.all([2,3,4,1].map(i=>session(i,'aaaa'+i)));
+  const submit='/reunion/performances',review='/admin/reunion-performances';
+  const idea={action:'add',title:'Private dance',performer:'Child',share:'on',teaser:'Join the chorus',notes:'Private setup',requestKey:'sample-key'};
+  assert.match(await body(await call('/tnite',owner)),/Count me in/);
+  assert.match(await body(await call('/reunion',owner)),/What would you like to do/);
+  assert.equal((await call(submit,admin,idea)).status,403);
+  for(let i=0;i<2;i++)assert.equal((await call(submit,owner,idea)).status,303);
+  const id=sqlite.prepare('SELECT id FROM reunion_acts WHERE member=2').get().id;
+  const home=await body(await call('/tnite',other));
+  assert.match(home,/Join the chorus/);assert.doesNotMatch(home,/Private dance|Private setup/);
+  assert.match(home,/Section A<\/h4><strong>1 act proposal/);
+  assert.match(await body(await call(review,lead)),/Private setup/);
+  assert.doesNotMatch(await body(await call(review,other)),/Private setup/);
+  assert.match(await body(await call(review,admin)),/Private setup/);
+  assert.equal((await call(review,owner)).status,404);
+  assert.equal((await call(submit,other,{action:'withdraw',id})).status,403);
+  assert.equal((await call(submit,owner,{...idea,action:'edit',share:'',id})).status,303);
+  assert.doesNotMatch(await body(await call('/tnite',lead)),/Join the chorus/);
+  assert.match(await body(await call('/reunion',owner)),/Private dance/);
+  assert.equal((await call(submit,owner,{action:'withdraw',id})).status,303);
+  assert.match(await body(await call('/tnite',lead)),/Section A<\/h4><strong>0 act proposals/);
+  assert.match(await body(await call('/reunion',admin)),/Memorabilia Kit/);
+});
