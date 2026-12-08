@@ -304,3 +304,16 @@ test('the four category races rank independently by exact participation fraction
   assert.equal(rankRace(sample,'alumni').find(r=>r.section==='A').rank,rankRace(sample,'alumni').find(r=>r.section==='C').rank);
   assert.equal(rankRace(sample,'kids').at(-1).section,'C');
 });
+
+test('Jaipur Roll Call stacks the attendee mix on a shared scale without changing rank',async()=>{
+  const {session,call}=setup();
+  const voter=await session(2,'aaaa2');
+  const page=await body(await call('/tnite',voter));
+  const alpha=page.match(/<li data-board="attendance" data-section="A" data-total="5">[\s\S]*?<\/li>/)?.[0];
+  assert.ok(alpha);
+  assert.match(alpha,/aria-label="2 alumni, 1 spouse, 2 kids"/);
+  assert.match(alpha,/tn-segment-alumni" style="width:40.000%".*tn-segment-spouses" style="width:20.000%".*tn-segment-kids" style="width:40.000%"/);
+  assert.match(page,/class="tn-attendance-legend" aria-label="Attendee mix"/);
+  assert.equal((page.match(/class="tn-track tn-attendance-track"/g)||[]).length,4);
+  assert.match(page,/<li data-board="volunteers" data-section="A" data-total="1">[\s\S]*?<div class="tn-track" aria-hidden="true">/);
+});
