@@ -116,26 +116,32 @@ export function profileMemoryRows(rows,person){
   });
 }
 
+const memoryVideo=(post,preload='none')=>post.video_label
+  ?`<video class="memory-video" controls playsinline preload="${preload}" aria-label="${e(post.video_label)}" src="/media/video/${encodeURIComponent(post.id)}">Your browser does not support video playback.</video>`
+  :'';
+
 const memoryCards = (rows,priority=false) => rows.map((post,index)=>{
   const photos=JSON.parse(post.collage_photos||'[]');
   const scoped=!!post.photo_scope;
   const album=!scoped&&photos.length>1, photo=post.album_cover?'post/'+post.album_cover:photos[0];
   const title=post.album_title||'Photo album';
+  const video=memoryVideo(post);
   const previews=album?[photo,...photos.filter(media=>media!==photo)].slice(0,3):[];
   const albumImages=previews.map((media,slot)=>`<span class="album-preview-tile"><img src="${mediaSrc(media,slot===0?480:256)}" srcset="${mediaSet(media,slot===0?[256,480,768]:[96,256,480])}" sizes="${slot===0?'(max-width: 490px) 63vw, (max-width: 850px) 30vw, 270px':'(max-width: 490px) 32vw, (max-width: 850px) 15vw, 135px'}" alt="" decoding="async" ${priority&&index<3&&slot===0?'fetchpriority="high"':'loading="lazy"'}>${slot===2&&photos.length>3?`<span class="album-more"><strong>+${photos.length-3}</strong><span>more photos</span></span>`:''}</span>`).join('');
   const image=photo?`<img src="${mediaSrc(photo,480)}" srcset="${mediaSet(photo,[480,768,1200])}" sizes="(max-width: 490px) 95vw, (max-width: 850px) 45vw, 400px" data-full-src="/media/${e(photo)}" alt="${e(album?title:'Memory shared by '+post.author_name)}" decoding="async" ${priority&&index<3?'fetchpriority="high"':'loading="lazy"'}>`:'';
-  return `<article class="collage-card${photo?'':' text-memory'}" data-post="${e(post.id)}"${!scoped&&photos.length===1?` data-single-photo="${e(photo)}"`:''}${scoped?` data-photo-scope="${e(post.photo_scope)}"`:''}>
+  return `<article class="collage-card${photo||video?'':' text-memory'}" data-post="${e(post.id)}"${!scoped&&photos.length===1?` data-single-photo="${e(photo)}"`:''}${scoped?` data-photo-scope="${e(post.photo_scope)}"`:''}>
     ${memoryAuthor(post)}
     <div class="collage-visual">
-      ${album?`<a class="album-cover album-collage album-collage-${previews.length}" href="/posts/${e(post.id)}" aria-label="Open ${e(title)}, ${photos.length} photos">${albumImages}</a>`:
+      ${video|| (album?`<a class="album-cover album-collage album-collage-${previews.length}" href="/posts/${e(post.id)}" aria-label="Open ${e(title)}, ${photos.length} photos">${albumImages}</a>`:
         `<button type="button" class="memory-enlarge" data-enlarge aria-label="View memory from ${e(post.author_name)}">
-        ${photo?image:`<span class="memory-quote">${e(post.body)}</span>${post.body.length>240?'<span class="memory-read-more">Read full memory</span>':''}`}</button>`}
+        ${photo?image:`<span class="memory-quote">${e(post.body)}</span>${post.body.length>240?'<span class="memory-read-more">Read full memory</span>':''}`}</button>`)}
     </div>
     <div class="memory-card-footer">
     ${scoped?`<p class="registry">Photo from ${e(title)}</p>`:''}
     ${album?`<h3 class="memory-album-title">${link('/posts/'+post.id,title)}</h3>`:''}
-    ${photo&&post.body&&!['Shared a yearbook photo.','Shared a photo.'].includes(post.body)?`<p class="memory-caption">${e(post.body)}</p>`:''}
+    ${(photo||video)&&post.body&&!['Shared a yearbook photo.','Shared a photo.'].includes(post.body)?`<p class="memory-caption">${e(post.body)}</p>`:''}
     ${album?`<a class="album-open-link" href="/posts/${e(post.id)}">Tap to open album · ${photos.length} photos <span aria-hidden="true">→</span></a>`:''}
+    ${video?`<a class="album-open-link" href="/posts/${e(post.id)}">Open memory <span aria-hidden="true">→</span></a>`:''}
     ${scoped?`<a class="album-open-link" href="/posts/${e(post.id)}#photo-${e(post.photo_scope.replaceAll('/','-'))}">Tap to open album · ${post.album_photo_total} photos <span aria-hidden="true">→</span></a><small style="display:block">Likes and comments are shared with the original memory.</small>`:''}
     <div data-memory-tags>${scoped?memoryTags(post):cardTags(post)}</div>
     <div class="collage-actions">
@@ -629,6 +635,7 @@ export const page={
       <div data-memory-tags>${memoryTags(photo)}</div>${notMe(photo,me)}${tagControls('this photo')}</section>
       <dialog class="memory-dialog album-viewer memory-single-viewer" aria-label="Memory photo">${icon('close','Close','data-close')}<img alt="" sizes="100vw"><div hidden><button type="button" data-album-prev hidden>Previous</button><span role="status"></span><button type="button" data-album-next hidden>Next</button></div><p><a data-album-original target="_blank" rel="noopener">Open full-size original</a></p></dialog>`).join('');
     return `<article class="memory-detail" data-post="${e(item.id)}">${memoryAuthor(item)}${caption?`<p class="story">${e(caption)}</p>`:''}
+      ${memoryVideo(item,'metadata')}
       ${isAlbum?`<p>${photos.length} photos</p>`:gallery}
       <div data-memory-tags>${memoryTags(item)}</div>${tagControls(isAlbum?'the album':'this memory')}
       ${action(url,'like',item.liked?'Unlike':'Like',{liked:item.liked?0:1})} ${badge(item.likes+' likes')}</article>${isAlbum?gallery:''}`+

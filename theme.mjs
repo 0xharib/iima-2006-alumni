@@ -106,6 +106,8 @@ nav{margin:0;gap:3px;align-items:center}nav a{font-size:.86rem;padding:.48rem .6
 .fresh-browse>div{display:flex;gap:.4rem}
 .fresh-browse button{display:grid;place-items:center;width:36px;min-height:32px;margin:0;padding:0;border:1px solid #ffffff40;border-radius:8px;background:#ffffff0c;color:#fff;font-size:1rem}
 .fresh-browse button:disabled{opacity:.3;cursor:default}
+.memory-video{display:block;width:100%;aspect-ratio:4/3;max-height:75dvh;object-fit:contain;background:#101010}
+.memory-detail>.memory-video{width:min(100%,52rem);margin:1rem auto}
 .memory-collage{columns:3;column-gap:clamp(.65rem,2vw,1.25rem)}
 .memory-collage .collage-card,.memory-dialog .collage-card{break-inside:avoid;margin:0 0 1rem;padding:0;overflow:hidden;color:var(--ink);background:var(--paper);box-shadow:0 8px 24px #21181116}
 .collage-visual{position:relative}

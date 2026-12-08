@@ -39,7 +39,7 @@ function screen(article){
   return `<div class="lsd lsd-reading lsd-editor">
     <nav class="lsd-breadcrumb" aria-label="Breadcrumb"><a href="${path}">← Back to the story</a></nav>
     <section class="lsd-article"><header class="lsd-article-head"><p class="lsd-kicker">LSD · Story editor</p>
-      <h1>Edit story</h1><p class="lsd-deck">${title}</p></header>
+      <h1>Edit story</h1><p class="lsd-deck">${title}</p><p class="lsd-editor-author">By <a href="/people/${encodeURIComponent(article.author)}" rel="author">${e(article.name)}</a></p></header>
       <div class="lsd-prose">
         <p>Change the writing, cover, or linked Memories. The story keeps its current audience and author.</p>
         <form class="lsd-form" method="post" action="${path}/edit">

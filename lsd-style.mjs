@@ -75,6 +75,7 @@ export const lsdCSS = `
 .lsd-album figcaption{padding:.45rem .2rem .15rem;font-size:.9rem;font-weight:700}
 .lsd-next{display:flex;justify-content:space-between;gap:.85rem;align-items:center;margin:1.1rem 0 0;border-top:1px solid var(--line);padding-top:1rem;font-weight:750}.lsd-next a:last-child{text-align:right}.lsd-next small{display:block;color:var(--muted)}
 .lsd-profile .lsd-kicker{margin-bottom:.35rem}.lsd-profile ul{margin-bottom:0;padding-left:1.1rem}
+.lsd-editor .lsd-editor-author{margin-top:.5rem;color:var(--muted)}
 .lsd-editor .lsd-form,.lsd-editor .lsd-submissions{max-width:44rem;margin:1.25rem auto 0}
 .lsd-editor .lsd-form{display:grid;gap:.8rem}
 .lsd-editor .lsd-writing-rule{padding:.6rem .85rem;border-left:3px solid var(--brick);background:var(--tint)}

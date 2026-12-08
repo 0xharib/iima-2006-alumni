@@ -44,6 +44,7 @@ test('LSD home entry, hub, manuscripts, authors and archive honor existing visib
   assert.match(hub,/href="\/lsd\/review"/);
   assert.match(hub,/Only one rule: no AI/);
   assert.match(hub,/Read by 0 Alums/);
+  assert.match(await body(await call('/lsd/first/edit',user)),/By <a href="\/people\/2" rel="author">Test Classmate<\/a>/);
   const tally=()=>sqlite.prepare("SELECT count(*) AS n FROM literary_reads WHERE slug='first'").get().n;
   assert.equal((await call('/lsd/first',user,null,{'Sec-Purpose':'prefetch'})).status,200);
   assert.equal(tally(),0);
@@ -156,6 +157,7 @@ test('an original author edits an approved story without broadening issue access
   assert.match(story,/A new title/);
   assert.match(story,/data-post="editorial-linked"[\s\S]*memory-quote">Christmas on campus/);
   const updatedForm=await body(await call('/lsd/solo/edit',author));
+  assert.match(updatedForm,/By <a href="\/people\/2" rel="author">Test Classmate<\/a>/);
   assert.match(updatedForm,/Christmas on campus/);
   assert.match(updatedForm,/Remove/);
   const scopedMemories=await call('/lsd/memory-search?story=solo&q=Christmas',author);

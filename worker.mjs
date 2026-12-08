@@ -1,3 +1,4 @@
+import {serveMemoryVideo} from './memory-video.mjs';
 import {literaryMemorySearch,literaryMemoryPickerScript} from './lsd-memory-picker.mjs';
 import {literaryStoryEditor} from './lsd-story-edit.mjs';
 import {parseLiteraryIds,readMemoryLinks} from './lsd-memory-links.mjs';
@@ -131,7 +132,8 @@ async function route(req, env, record, setViewer, ctx) {
   const run = (query,...args) => sql(query,...args).run();
   const pilot = env.ACCESS_MODE !== 'batch';
   if (post && req.headers.get('Origin') !== u.origin) return new Response('Request denied', {status:403});
-  if (!post && req.method !== 'GET') return new Response(null,{status:405});
+  const videoPath=path.match(/^\/media\/video\/([a-z0-9_-]{1,128})$/i);
+  if (!post && req.method !== 'GET' && !(req.method==='HEAD'&&videoPath)) return new Response(null,{status:405});
   if (!post && path.startsWith('/campus/')) {
     const asset = path.slice('/campus/'.length);
     if (!Object.hasOwn(campusAssets,asset)) return missing();
@@ -412,7 +414,7 @@ async function route(req, env, record, setViewer, ctx) {
   }
   const aboutPerson = key => `(p.subject=${key} OR EXISTS(SELECT 1 FROM memory_about ma WHERE ma.post=p.id AND ma.kind='person' AND ma.target=CAST(CAST(${key} AS INTEGER) AS TEXT)))`;
   const aboutTopic = key => `(p.topic=${key} OR EXISTS(SELECT 1 FROM memory_about ma WHERE ma.post=p.id AND ma.kind='topic' AND ma.target=${key}) OR EXISTS(SELECT 1 FROM active_photo_tags pt WHERE pt.post=p.id AND pt.kind='topic' AND pt.target=${key}))`;
-  const postQuery = `SELECT p.*,r.name AS author_name,${portrait} AS author_portrait,(SELECT title FROM memory_albums WHERE post=p.id) AS album_title,(SELECT cover FROM memory_albums WHERE post=p.id) AS album_cover,t.title AS topic_title,subject.name AS subject_name,
+  const postQuery = `SELECT p.*,(SELECT label FROM memory_videos WHERE post=p.id) AS video_label,r.name AS author_name,${portrait} AS author_portrait,(SELECT title FROM memory_albums WHERE post=p.id) AS album_title,(SELECT cover FROM memory_albums WHERE post=p.id) AS album_cover,t.title AS topic_title,subject.name AS subject_name,
     EXISTS(SELECT 1 FROM photos ph WHERE ph.submission=p.origin) AS has_legacy_photo,
     (SELECT a.id FROM active_uploads a WHERE a.post=p.id ORDER BY a.id LIMIT 1) AS feed_photo,
     (SELECT json_group_array(json_object('href',href,'label',label,'kind',kind)) FROM (
@@ -483,6 +485,11 @@ async function route(req, env, record, setViewer, ctx) {
     const rows = await all(`${seed} UNION ALL ${yearbook} UNION ALL ${uploads} UNION ALL ${memories}`,+pilot,...Array(13).fill(person));
     const seen = new Set();
     return rows.filter(row => {if (seen.has(row.object_key)) return false; seen.add(row.object_key); return true;});
+  }
+  if(videoPath&&!post){
+    const row=await one(`SELECT v.object_key,v.byte_length FROM memory_videos v JOIN posts p ON p.id=v.post
+      WHERE p.id=? AND ${postVisible}`,videoPath[1]);
+    return row?serveMemoryVideo(req,env.MEDIA,row):missing();
   }
   if (path.startsWith('/media/') && !post) {
     const key = path.slice(7);
