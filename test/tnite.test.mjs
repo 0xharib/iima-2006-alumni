@@ -72,3 +72,45 @@ test('private interactive preview updates just the selected section, without sav
   row(declined,'volunteers','D',0);assert.doesNotMatch(declined,/Try sign-up/);
   row(await body(await call(preview.replace('action=save','action=clear'),admin)),'volunteers','D',0);
 });
+
+test('organizer pilot advertises on their homepage only, finds eligible archive albums and shows portrait/co-lead',async()=>{
+  const {sqlite,session,call}=setup();
+  sqlite.exec("UPDATE tnite_state SET live=NULL,revision=revision+1; INSERT INTO tnite_editors VALUES(2),(3),(4); INSERT INTO tnite_reviewers VALUES(2),(3),(4);");
+  const draft={teams:{A:{lead:'3',colead:'2'}},hero:'newTnite'};
+  sqlite.prepare("UPDATE tnite_state SET draft=?,revision=revision+1,action='save'").run(JSON.stringify(draft));
+  sqlite.prepare("INSERT INTO profile_fields(member,field,value) VALUES(3,'portraitObject','existing.jpg')").run();
+  const posts=[
+    ['archive-new','TNite as Tucchas','newTnite',0],
+    ['archive-old','T-Nite 2005','oldTnite',0],
+    ['archive-hidden','T-Nite hidden','noTnite',1],
+    ['archive-other','Sports Day','otherPhoto',0]
+  ];
+  for(const [id,title,photo,hidden] of posts){
+    sqlite.prepare('INSERT INTO posts(id,author,body,created,hidden) VALUES(?,1,?,1,?)').run(id,title,hidden);
+    sqlite.prepare('INSERT INTO memory_albums VALUES(?,?,?,?)').run(id,title,photo,JSON.stringify([photo]));
+    sqlite.prepare("INSERT INTO uploads(id,owner,object_key,type,digest,caption,post,created) VALUES(?,1,?,'image/jpeg',?,?,?,1)").run(photo,photo+'.jpg',photo,title,id);
+  }
+  const [guest,ordinaryAdmin,...reviewers]=await Promise.all([5,1,2,3,4].map(i=>session(i,'cccc'+i)));
+  for(const cookie of reviewers){
+    const home=await call('/',cookie);
+    assert.match(home.headers.get('cache-control'),/private.*no-store/);
+    assert.match(await body(home),/Enter the private preview/);
+    const event=await call('/tnite',cookie),html=await body(event);
+    assert.equal(event.status,200);assert.match(html,/Private test · organizers only/);
+    assert.match(html,/\/media\/portrait\/3\?w=256/);assert.match(html,/Co-lead/);
+    assert.match(html,/\/media\/post\/newTnite\?w=768/);assert.match(html,/\/media\/post\/oldTnite\?w=480/);
+    assert.doesNotMatch(html,/noTnite|otherPhoto/);
+    assert.match(html,/action="\/tnite#tn-volunteer"/);
+  }
+  for(const cookie of [guest,ordinaryAdmin]){
+    assert.doesNotMatch(await body(await call('/',cookie)),/Enter the private preview|T-NITE WARS/);
+    for(const path of ['/tnite','/tnite/preview','/tnite/studio','/tnite/volunteers'])assert.equal((await call(path,cookie)).status,404);
+  }
+  assert.equal((await call('/tnite')).headers.get('location'),'/signin?next=%2Ftnite');
+  const demo=await body(await call('/tnite?try=1&section=B&self=1&spouse=1&kids=2&action=save',reviewers[0]));
+  row(demo,'volunteers','B',4);
+  assert.equal((await call('/tnite/volunteer',reviewers[0],{action:'save',self:'1'})).status,404);
+  assert.equal(sqlite.prepare('SELECT count(*) AS n FROM tnite_volunteers').get().n,0);
+  assert.equal((await call('/tnite/studio',reviewers[0],{revision:'3',action:'publish',reviewed:'1'})).status,403);
+  assert.equal(sqlite.prepare('SELECT live FROM tnite_state').get().live,null);
+});

@@ -605,8 +605,11 @@ async function route(req, env, record, setViewer, ctx) {
     return json([...people,...topics,...suggestions.filter(x=>!topics.some(t=>t.label.toLowerCase()===x.label.toLowerCase()))]);
   }
   const tnRoute=path==='/tnite'||path==='/tnite/volunteer'||path==='/tnite/volunteers'||path==='/tnite/studio'||path==='/tnite/preview'||path==='/admin/reunion-performances'||path==='/reunion/performances';
-  const tnState=tnRoute||path==='/'||path==='/reunion'?await one('SELECT live FROM tnite_state WHERE id=1'):null;
-  const live=tnState?.live?JSON.parse(tnState.live):null;
+  const tnState=tnRoute||path==='/'||path==='/reunion'?await one(`SELECT live,draft,
+    EXISTS(SELECT 1 FROM tnite_reviewers) AS review_only,
+    EXISTS(SELECT 1 FROM tnite_reviewers r JOIN tnite_editors e ON e.member=r.member WHERE r.member=?) AS can_review
+    FROM tnite_state WHERE id=1`,me):null;
+  const live=tnState?.live&&!tnState.review_only?JSON.parse(tnState.live):null;
   const tnEnabled=!!live;
   const ownSection=async()=> (await one("SELECT section FROM roster_sections WHERE member=? AND section IN ('A','B','C','D')",me))?.section||'';
   const editor=async()=>!!await one('SELECT member FROM tnite_editors WHERE member=?',me);
@@ -614,7 +617,7 @@ async function route(req, env, record, setViewer, ctx) {
   const volunteerRecord=()=>one(`SELECT t.spouse,t.children,l.details,v.alumni AS signed_self,v.spouse AS signed_spouse,v.kids AS signed_kids,v.note
     FROM reunion_tracker t LEFT JOIN reunion_logistics l ON l.member=t.member LEFT JOIN tnite_volunteers v ON v.member=t.member
     WHERE t.member=? AND t.status='attending'`,me);
-  const renderEdition=async(c,choices,section,draft,asAttendee=true)=>{
+  const renderEdition=async(c,choices,section,draft,asAttendee=true,homePilot=false)=>{
     const [stats,checks,record]=await Promise.all([standings(all),whatsappCompletion(),draft?null:volunteerRecord()]);
     const demo=draft&&env.TNITE_PREVIEW==='1'&&env.PREVIEW_DEMO==='1';
     if(demo){
@@ -624,10 +627,17 @@ async function route(req, env, record, setViewer, ctx) {
         s.attendance={alumni,spouses,kids};s.volunteers={alumni:a,spouses:p,kids:k};
       }
     }
-    const allowed=checks.every(check=>check.complete)||admin;
+    const allowed=checks.every(check=>check.complete)||admin||homePilot;
     const photo=id=>allowed?choices.photos.find(p=>p.id===id):null;
-    for(const s of stats){const t=c.teams[s.section],leader=choices.people.find(p=>String(p.id)===t.lead&&p.section===s.section);
-      Object.assign(s,{name:leader?.name,message:t.cry,featured:t.acts,pictures:[photo(t.photo),photo(t.second)].filter(Boolean)});
+    const leaderIds=[...new Set(Object.values(c.teams).flatMap(t=>[t.lead,t.colead]).map(Number).filter(n=>Number.isSafeInteger(n)&&n>0))];
+    const portraits=leaderIds.length?await all(`SELECT r.id, ${portrait} AS portrait FROM roster r ${seedJoin}
+      WHERE r.id IN (${leaderIds.map(()=>'?').join(',')})`,+pilot,...leaderIds):[];
+    for(const s of stats){
+      const t=c.teams[s.section],leaders=[t.lead,t.colead].flatMap((id,i)=>{
+        const leader=choices.people.find(p=>String(p.id)===id&&p.section===s.section);
+        return leader?[{...leader,portrait:portraits.find(r=>r.id===leader.id)?.portrait,role:i?'Co-lead':'Section lead'}]:[];
+      });
+      Object.assign(s,{leaders,message:t.cry,featured:t.acts,pictures:[photo(t.photo),photo(t.second)].filter(Boolean)});
     }
     const attending=draft?asAttendee:!!record;
     const family=draft?{alumni:1,spouses:1,kids:2}:record?volunteerFamily(record):{alumni:0,spouses:0,kids:0};
@@ -646,17 +656,24 @@ async function route(req, env, record, setViewer, ctx) {
     }
     if(!draft&&attending&&u.searchParams.get('volunteer')==='saved'&&selection.alumni+selection.spouses+selection.kids)notice='You’re on the board for Section '+section+'.';
     if(!draft&&attending&&u.searchParams.get('volunteer')==='cleared'&&!(selection.alumni+selection.spouses+selection.kids))notice='Your sign-up was withdrawn.';
-    return invitation(stats,section,attending,true,{...c,heroPhoto:photo(c.hero)},draft,{
-      family,selection,notice,note:record?.note,sample:demo,
+    return invitation(stats,section,attending,true,{...c,heroPhoto:photo(c.hero),archive:allowed?choices.photos:[]},draft,{
+      family,selection,notice,note:record?.note,sample:demo,homePilot,
       previewFields:field('section',section)+field('audience',attending?'attendee':'nonattendee')+field('width',u.searchParams.get('width')==='mobile'?'mobile':'Desktop')
     });
   };
   if(path==='/tnite/studio'||path==='/tnite/preview'){
-    if(!await editor())return missing();
-    return studio({req,u,one,all,me,show,redirect,renderDraft:(c,choices,section,attending)=>renderEdition(c,choices,section,true,attending)});
+    if(!await editor()||(tnState.review_only&&!tnState.can_review))return missing();
+    return studio({req,u,one,all,me,show,redirect,reviewOnly:!!tnState.review_only,renderDraft:(c,choices,section,attending)=>renderEdition(c,choices,section,true,attending)});
   }
   if(path==='/tnite'){
-    if(post||!live)return missing();
+    if(post)return missing();
+    if(tnState?.review_only && tnState.can_review){
+      const choices=await catalog(all);
+      const section=['A','B','C','D'].includes(u.searchParams.get('section'))?u.searchParams.get('section'):(await ownSection()||'A');
+      const build=await renderEdition(settings(tnState.draft,choices.photos),choices,section,true,true,true);
+      return renderPage('T-NITE Wars',`<p class="tn-pilot-note"><strong>Private test · organizers only</strong> · Try the form without saving a real sign-up. <a href="/tnite/studio">T-NITE Studio</a></p>`+build,member,{home:true,active:'/reunion'});
+    }
+    if(!live)return missing();
     return renderPage('T-NITE Wars',await renderEdition(live,await catalog(all),await ownSection(),false),member,{home:true,active:'/reunion'});
   }
   if(path==='/tnite/volunteer'){
@@ -694,7 +711,7 @@ async function route(req, env, record, setViewer, ctx) {
   }
   if (path==='/') {
     const [{rows,next},meet,unlock,fresh] = await Promise.all([feed(9),meetSummary(),whatsappCompletion(),freshProfiles()]);
-    const tnHome=tnEnabled?teaser():'';
+    const tnHome=tnEnabled?teaser():tnState?.review_only&&tnState.can_review?teaser('/tnite',true):'';
     return renderPage('Kal • Aaj • Aur Kal',page.home(rows,next,id(),me,meet,unlock,fresh,await faceNudge(env,me),!!await one("SELECT id FROM roster WHERE lower(trim(name))='sachin kumar suman'"),tnHome),member,{home:true,active:'/'});
   }
   if (tnEnabled && path==='/admin/reunion-performances' && !post) {

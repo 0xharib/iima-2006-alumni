@@ -36,7 +36,7 @@ export function volunteerChoice(form,family){
   return {alumni:+alumni,spouses:+spouse,kids:Number(kidValue)};
 }
 function archiveFrame(p,hero=false) {
-  return p?`<figure class="tn-print"><img ${hero?'fetchpriority="high"':'loading="lazy"'} src="/media/post/${e(encodeURIComponent(p.id))}?w=${hero?'768':'480'}" alt="${e(p.caption||p.title)}"><figcaption><a href="/posts/${e(encodeURIComponent(p.post))}">${e(p.title)}</a></figcaption></figure>`:'';
+  return p?`<figure class="tn-print"><a href="/posts/${e(encodeURIComponent(p.post))}" aria-label="Open ${e(p.title)}"><img ${hero?'fetchpriority="high"':'loading="lazy"'} src="/media/post/${e(encodeURIComponent(p.id))}?w=${hero?'768':'480'}" alt="${e(p.caption||p.title)}"></a><figcaption><a href="/posts/${e(encodeURIComponent(p.post))}">${e(p.title)}</a></figcaption></figure>`:'';
 }
 function board(sections,key,kicker,title,empty){
   const order=[...sections].sort((a,b)=>total(b[key])-total(a[key])||a.section.localeCompare(b.section));
@@ -50,13 +50,13 @@ function board(sections,key,kicker,title,empty){
       <div class="tn-counts">${categories.map(([k,label])=>`<span><i class="tn-segment-${k}"></i>${row[k]} ${label}</span>`).join('')}</div></li>`;
     }).join('')}</ol></section>`;
 }
-function volunteer({own,attending,config,preview,family,selection,note,notice,previewFields}){
+function volunteer({own,attending,config,preview,family,selection,note,notice,previewFields,homePilot}){
   const active=attending&&own&&(preview||config.signup), picked=total(selection)>0;
   return `<section class="tn-volunteer" id="tn-volunteer"><div><p class="tn-label">02 / The call-up</p><h3>Get in on it.</h3>
   <p>${own?`Section ${own} is your corner. Bring yourself, bring the family. No act idea needed.`:'Bring yourself, bring the family. No act idea needed.'}</p>
   <p>${active?'Every volunteer counts for their section as soon as they sign up. Your section lead can help you find a role.':!attending?'Volunteer sign-ups are for confirmed reunion attendees.':!own?'A section must be assigned before you can sign up.':'Sign-ups aren’t open yet.'}</p>
   ${notice?`<p role="status" class="tn-notice">${e(notice)} <a href="#tn-standings">See the updated board ↑</a></p>`:''}</div>
-  ${active?`<form class="tn-signup" action="${preview?'/tnite/preview':'/tnite/volunteer'}#tn-volunteer" method="${preview?'get':'post'}">
+  ${active?`<form class="tn-signup" action="${preview?(homePilot?'/tnite':'/tnite/preview'):'/tnite/volunteer'}#tn-volunteer" method="${preview?'get':'post'}">
     ${preview?(previewFields||'')+field('try','1'):''}
     <fieldset><legend>Who’s in?</legend><div class="tn-picks"><label><input type="checkbox" name="self" value="1" ${selection.alumni?'checked':''}> Me <small>Alum</small></label>
     ${family.spouses?`<label><input type="checkbox" name="spouse" value="1" ${selection.spouses?'checked':''}> My spouse</label>`:''}
@@ -71,16 +71,22 @@ function volunteer({own,attending,config,preview,family,selection,note,notice,pr
 export function invitation(sections,own,attending,standalone,config,preview=false,formState={}) {
   const heading=standalone?'h1':'h2';
   const canJoin=attending&&own&&(preview||config.signup);
-  const photos=[...new Map(sections.flatMap(s=>s.pictures).filter(p=>p.id!==config.heroPhoto?.id).map(p=>[p.id,p])).values()];
+  const gallery=new Map();
+  for(const p of [...sections.flatMap(s=>s.pictures),...config.archive||[]]){
+    if(p.id!==config.heroPhoto?.id&&!gallery.has(p.post))gallery.set(p.post,p);
+  }
+  const photos=[...gallery.values()].slice(0,6);
   const acts=sections.filter(s=>s.featured).map(s=>`<li><b>${e(s.section)}</b><span>${e(s.featured).replaceAll('\n','<br>')}</span></li>`).join('');
   const cards=sections.map(s=>`<article class="tn-team flag-${s.section}"><span class="tn-initial" aria-hidden="true">${s.section}</span>
     <h4>SECTION ${s.section}${own===s.section?' <small>YOUR SECTION</small>':''}</h4>${s.message?`<p class="tn-quote">“${e(s.message)}”</p>`:''}
-    <p class="tn-lead">${e(s.name||'Lead to be announced')}</p></article>`).join('');
+    <div class="tn-leaders">${s.leaders?.length?s.leaders.map(p=>`<a class="tn-lead" href="/people/${p.id}">
+      ${p.portrait?`<img src="/media/${e(p.portrait)}?w=256" alt="" loading="lazy">`:`<span class="tn-avatar" aria-hidden="true">${e(p.name.trim().split(/\s+/).slice(0,2).map(x=>x[0]).join(''))}</span>`}
+      <span><small>${e(p.role)}</small>${e(p.name)}</span></a>`).join(''):'<p>Lead to be announced</p>'}</div></article>`).join('');
   return `<section class="tn-war" id="t-nite-wars" aria-labelledby="tn-title">
     <header class="tn-hero"><div class="tn-over"><span>IIMA · Class of ’06</span><span>Jaipur / 20-year reunion</span></div>
     <div class="tn-bill"><div><p class="tn-label">Four sections. One stage.</p><${heading} id="tn-title">T-NITE WARS<br><em>ARE BACK.</em></${heading}>
     <p class="tn-lede">Remember how seriously we took this? Good. A, B, C and D are back on the same stage. This time, the kids and spouses get to pick up the rivalry.</p>
-    <div class="tn-actions">${canJoin?'<a class="tn-join" href="#tn-volunteer">Count me in</a>':''}<a href="#tn-standings">See the leaderboards ↓</a></div></div>
+    <div class="tn-actions">${canJoin?'<a class="tn-join" href="#tn-volunteer">Count me in</a>':''}<a href="#tn-standings">Leaderboards ↓</a>${photos.length?'<a href="#tn-archive">Old T-NITE photos ↓</a>':''}</div></div>
     ${archiveFrame(config.heroPhoto,true)||'<div class="tn-stub" aria-hidden="true"><span>ADMIT<br>ALL FOUR</span><small>SECTION WARS / IIMA / ’06</small></div>'}</div>
     <div class="tn-chants" aria-hidden="true"><span>SECTION A</span><span>★</span><span>SECTION B</span><span>★</span><span>SECTION C</span><span>★</span><span>SECTION D</span></div></header>
     <div class="tn-paper" id="tn-standings"><p class="tn-label">01 / The scoreboards</p><h2>Who’s bringing the noise?</h2>
@@ -90,7 +96,7 @@ export function invitation(sections,own,attending,standalone,config,preview=fals
     ${volunteer({own,attending,config,preview,family:zero,selection:zero,...formState})}
     <div class="tn-paper tn-sections" id="tn-sections"><p class="tn-label">03 / Know your corner</p><h2>Same rivalries. New recruits.</h2><div class="tn-teams">${cards}</div>
     ${acts?`<section class="tn-lineup"><h3>On the bill</h3><ul class="tn-program">${acts}</ul></section>`:''}</div>
-    ${photos.length?`<section id="tn-archive" class="tn-archive"><div><p class="tn-label">From the archives</p><h3>We did not<br>come to play.</h3><p>A few frames from the first time around.</p></div>${photos.slice(0,2).map(p=>archiveFrame(p)).join('')}</section>`:''}
+    ${photos.length?`<section id="tn-archive" class="tn-archive tn-archive-collection"><div><p class="tn-label">From the Memories archive</p><h3>Look what we found.</h3><p>Before the rematch, a look back at the original section wars. Tap a photo to open its album or memory.</p></div><div class="tn-archive-grid">${photos.map(p=>archiveFrame(p)).join('')}</div></section>`:''}
     ${config.schedule||config.rules||(config.showScore&&config.scoring)?`<section class="tn-finale" id="tn-rules"><h3>Backstage notes.</h3>${config.schedule?`<p><b>Schedule</b> · ${e(config.schedule)}</p>`:''}${config.rules?`<p><b>Rules</b><br>${e(config.rules).replaceAll('\n','<br>')}</p>`:''}${config.showScore&&config.scoring?`<p><b>Scoring</b><br>${e(config.scoring).replaceAll('\n','<br>')}</p>`:''}</section>`:''}
     </section>`;
 }
