@@ -702,14 +702,15 @@ async function route(req, env, record, setViewer, ctx) {
         AND (v.member IS NOT NULL OR o.member IS NOT NULL OR r.id IN (SELECT value FROM json_each(?)))
       ORDER BY rs.section,r.name`,scope,scope,JSON.stringify(leaders.map(p=>p.id)));
     return rows.flatMap(row=>{
+      const leader=leaders.some(p=>p.id===row.member);
       const person=mergeVolunteer(row,row.prevol?{idea:row.organizer_idea,people:row.organizer_people}:null,
-        volunteerFamily({...row,spouse:row.attending_spouse}),leaders.some(p=>p.id===row.member));
+        volunteerFamily({...row,spouse:row.attending_spouse}),leader);
       const slots=[...(person.alumni?[['self','Alum']]:[]),...(person.spouses?[['spouse','Spouse']]:[]),...person.childSlots.map(i=>['kid'+i,'Child '+(i+1)])];
       const ideas=slots.flatMap(([slot,label])=>{
         const s=person.ideas[slot],m=person.organizerIdeas[slot];
         return [[label,s],[label+' (organizer)',m&&m!==s?m:'']].filter(x=>x[1]);
       });
-      return person.alumni+person.spouses+person.kids?[{...person,id:row.member,section:row.section,name:row.name,note:row.note,ideaLines:ideas}]:[];
+      return person.alumni+person.spouses+person.kids?[{...person,id:row.member,section:row.section,name:row.name,note:row.note,ideaLines:ideas,leader,familyNames:volunteerNames(row)}]:[];
     });
   };
   const renderEdition=async(c,choices,section,draft,asAttendee=true,homePilot=false)=>{

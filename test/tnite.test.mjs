@@ -133,7 +133,7 @@ test('organizer pilot advertises on their homepage only, finds eligible archive 
   assert.match(revisit,/<h4>Your signup is saved<\/h4>[\s\S]*A song[\s\S]*Costumes[\s\S]*A dance[\s\S]*Keep the first rehearsal short[\s\S]*<summary>Edit signup<\/summary>/);
   const leaderView=await body(await call('/tnite',reviewers[1]));
   const leadersPanel=leaderView.slice(leaderView.indexOf('id="tn-organizer"'));
-  assert.match(leadersPanel,/\/people\/2[\s\S]*A song[\s\S]*Costumes[\s\S]*A dance[\s\S]*Keep the first rehearsal short/);
+  assert.match(leadersPanel,/\/people\/2[\s\S]*A song[\s\S]*Keep the first rehearsal short[\s\S]*Costumes[\s\S]*A dance/);
   assert.doesNotMatch(leaderView.slice(0,leaderView.indexOf('id="tn-organizer"')),/Keep the first rehearsal short/);
   assert.equal((await call('/tnite/volunteer',guest,{action:'save',section:'B',self:'1'})).status,404);
   assert.equal((await call('/tnite/volunteer',ordinaryAdmin,{action:'save',self:'1'})).status,404);
@@ -337,6 +337,7 @@ test('Jaipur Roll Call stacks the attendee mix on a shared scale without changin
 test('the Leaders area scopes roster details, clickable previews, and pre-volunteering to the active section',async()=>{
   const {sqlite,session,call,live}=setup();
   const [admin,attendee,leadA,leadB]=await Promise.all([1,2,3,4].map(i=>session(i,'caac'+i)));
+  sqlite.prepare('INSERT INTO reunion_logistics(member,details,updated) VALUES(2,?,1)').run(JSON.stringify({spouse:'1',children:'2',spouseName:'Taylor Example',kids:[{name:'Riley Example'},{name:'Sam Example'}]}));
   assert.equal((await call(sign,attendee,{action:'save',self:'1',spouse:'1',idea_self:'A private duet',idea_spouse:'A private drum part'})).status,303);
   assert.equal((await call(sign,leadB,{action:'save',self:'1',idea_self:'B confidential role'})).status,303);
   sqlite.prepare("INSERT INTO profile_fields(member,field,value) VALUES(2,'portraitObject','participant.jpg')").run();
@@ -348,9 +349,16 @@ test('the Leaders area scopes roster details, clickable previews, and pre-volunt
   assert.doesNotMatch(await body(await call('/tnite',leadB)),/A private duet|A private drum part/);
   const all=await body(await call('/tnite',admin));
   assert.match(all,/id="tn-leaders-title"[\s\S]*A private duet[\s\S]*B confidential role[\s\S]*<h2 id="tn-admins-title">Admins/);
+  assert.match(privatePanel,/<table class="tn-roster-table" aria-label="Section A signups">/);
+  assert.match(privatePanel,/<th scope="col">Name<\/th><th scope="col">Who<\/th><th scope="col">What they’re doing<\/th>/);
+  assert.match(privatePanel,/<td>Self<\/td><td><span>Leader<\/span>/);
+  assert.match(privatePanel,/<strong>Taylor<\/strong><small>with <a href="\/people\/2">Test Classmate<\/a><\/small><\/th><td>Spouse<\/td><td><span>A private drum part/);
+  assert.match(privatePanel,/Section A <small>3 signups<\/small>/);
+  assert.doesNotMatch(privatePanel,/Taylor Example/);
   const previewCounts=/<details class="tn-board-preview" data-tn-board-preview="volunteers" data-section="A">[\s\S]*?<\/details>/;
   const publicHTML=await body(await call('/tnite',attendee));
   assert.match(publicHTML,previewCounts);
+  assert.doesNotMatch(publicHTML,/tn-roster-table\" aria-label|Taylor Example|B confidential role/);
   assert.doesNotMatch(publicHTML.match(previewCounts)[0],/Test Classmate|A private duet|A private drum part/);
   assert.match(yours.match(previewCounts)[0],/meet-faces[\s\S]*media\/portrait\/2\?w=96[\s\S]*Test Classmate/);
   assert.match(yours.match(previewCounts)[0],/href="\/people\/3"/); // Automatically counted leader.
@@ -362,7 +370,7 @@ test('the Leaders area scopes roster details, clickable previews, and pre-volunt
   assert.equal((await call('/tnite/organizer',leadA,{...prevol,member:'4'})).status,404);
   assert.equal((await call('/tnite/organizer',leadA,prevol)).status,303);
   assert.equal(sqlite.prepare("SELECT actor FROM tnite_organizer_lineup WHERE member=2").get().actor,3);
-  assert.match(await body(await call('/tnite',leadA)),/A shared performance/);
+  assert.match(await body(await call('/tnite',leadA)),/<strong>Sam<\/strong>[\s\S]*?<td>Kid<\/td><td><span>A shared performance<\/span>/);
   assert.equal((await call('/tnite/organizer',leadB,{action:'remove',member:'2'})).status,404);
   assert.equal((await call('/tnite/organizer/leaders',leadA,{action:'add',member:'2',section:'A',revision:'1'})).status,404);
   const reassigned=JSON.parse(live);

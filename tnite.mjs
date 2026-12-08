@@ -232,12 +232,26 @@ function householdEditor(){
     </div>`).join('')}</div></fieldset>`;
 }
 function rosterSection(section,entries,open){
-  return `<details class="tn-leader-settings-card" ${open?'open':''}><summary>Section ${e(section)} <small>${entries.length} ${entries.length===1?'signup':'signups'}</small></summary>
-    ${entries.length?`<ul>${entries.map(row=>`<li>
-      <a href="/people/${row.id}"><strong>${e(row.name)}</strong></a>
-      <p>${row.alumni?'Alum · ':''}${row.spouses?'Spouse · ':''}${row.kids?row.kids+(row.kids===1?' kid · ':' kids · '):''}<a href="/people/${row.id}">Open profile</a></p>
-      ${row.ideaLines.length?`<ul class="tn-organizer-roles">${row.ideaLines.map(([label,idea])=>`<li>${e(label)}: ${e(idea)}</li>`).join('')}</ul>`:''}
-      ${row.note?`<p>${e(row.note)}</p>`:''}</li>`).join('')}</ul>`:'<p>No one has signed up yet.</p>'}</details>`;
+  const rows=entries.flatMap(row=>{
+    const slots=[
+      ...(row.alumni?[['self','Self',row.name]]:[]),
+      ...(row.spouses?[['spouse','Spouse',row.familyNames?.spouse]]:[]),
+      ...row.childSlots.map(i=>['kid'+i,'Kid',row.familyNames?.children?.[i],i+1])
+    ];
+    return slots.map(([slot,kind,name,childNumber],i)=>{
+      const isSelf=slot==='self';
+      const member=`<a href="/people/${row.id}">${e(row.name)}</a>`;
+      const relative=kind==='Kid'&&row.childSlots.length>1?'Kid '+childNumber:kind;
+      const label=isSelf?member:name?`<strong>${e(name)}</strong><small>with ${member}</small>`:
+        `<span>${relative} of ${member}</span>`;
+      const roles=[isSelf&&row.leader?'Leader':'',row.ideas[slot],row.organizerIdeas[slot]].filter(Boolean);
+      const rolesHtml=[...new Set(roles)].map(role=>`<span>${e(role)}</span>`).join('');
+      const note=i===0&&row.note?`<small class="tn-roster-note">Signup note: ${e(row.note)}</small>`:'';
+      return `<tr><th scope="row">${label}</th><td>${kind}</td><td>${rolesHtml||(!note?'<span class="tn-roster-empty" aria-label="No role specified">—</span>':'')}${note}</td></tr>`;
+    });
+  });
+  return `<details class="tn-leader-settings-card" ${open?'open':''}><summary>Section ${e(section)} <small>${rows.length} ${rows.length===1?'signup':'signups'}</small></summary>
+    ${rows.length?`<table class="tn-roster-table" aria-label="Section ${e(section)} signups"><thead><tr><th scope="col">Name</th><th scope="col">Who</th><th scope="col">What they’re doing</th></tr></thead><tbody>${rows.join('')}</tbody></table>`:'<p>No one has signed up yet.</p>'}</details>`;
 }
 export function organizerPanel({options,entries,leaders,manageEntries=[],scope='',admin=true,saved,leaderDraft=[],leaderOptions=[],revision,sectionSaved}){
   const names=new Map([...options,...leaders].map(p=>[Number(p.id),p]));
