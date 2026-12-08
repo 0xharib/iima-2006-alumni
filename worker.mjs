@@ -212,6 +212,15 @@ async function route(req, env, record, setViewer, ctx) {
   ]).then(([literary,state])=>({lsd:!!literary,tnite:!!(publishedTnite(state)||state?.can_review)}));
   // Page chrome (header avatar and unread count) is loaded only when an HTML page is rendered for a
   // signed-in GET. JSON panels, fragments and action endpoints never pay for it.
+  const shareFor=async target=>{
+    // Safe marketing text for the issue landing only. Never use member data,
+    // story titles or private routes in metadata available before sign-in.
+    if(env.PREVIEW_LABEL||String(target||'').split(/[?#]/,1)[0]!=='/lsd')return undefined;
+    const open=await one(`SELECT 1 WHERE EXISTS(SELECT 1 FROM literary_access WHERE id=1 AND audience='members')
+      AND EXISTS(SELECT 1 FROM literary_articles WHERE published=1)`);
+    return open?{title:'Literary Symposium Desk',description:'Stories from campus, told twenty years later.',
+      url:'https://iima-class-of-2006.in/lsd'}:undefined;
+  };
   let chrome;
   const loadChrome = () => chrome ||= Promise.all([
     one(`SELECT ${portrait} AS portrait FROM roster r ${seedJoin} WHERE r.id=?`,+pilot,member.id),
@@ -219,8 +228,8 @@ async function route(req, env, record, setViewer, ctx) {
   ]).then(([profile,unread])=>{member.portrait=profile?.portrait;member.unread=unread.total;});
   async function renderPage(title,body,who,options) {
     if (!who || who!==member) return render(title,body,who,options);
-    const [features]=await Promise.all([loadFeatureNav(),!post&&loadChrome()]);
-    return render(title,body,who,{...options,features});
+    const [features,,sharePreview]=await Promise.all([loadFeatureNav(),!post&&loadChrome(),shareFor(path)]);
+    return render(title,body,who,{...options,features,sharePreview});
   }
   const show = (title,body) => renderPage(title,body,member);
   const data = () => req.formData();
@@ -263,7 +272,7 @@ async function route(req, env, record, setViewer, ctx) {
     const edge = Math.max(0,Math.min(2, Math.floor((chars.length-1)/2)));
     const maskedEmail = local && domain ? chars.slice(0,edge).join('') + '•'.repeat(chars.length-2*edge)
       + (edge?chars.slice(-edge).join(''):'') + '@' + domain : '';
-    return signIn({selected, maskedEmail, next, mailHelp, feedback});
+    return signIn({selected, maskedEmail, next, mailHelp, feedback, sharePreview:await shareFor(next)});
   };
   // Dedicated isolated demo environment only. Never enable this flag on production.
   if (env.PREVIEW_LABEL && env.PREVIEW_DEMO==='1' && (path==='/preview-demo' || (!member && (path==='/'||path==='/signin')))) {

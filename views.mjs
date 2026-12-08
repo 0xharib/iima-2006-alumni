@@ -51,11 +51,16 @@ const reunionTitle='Kal • Aaj • Aur Kal';
 const titleCreative=()=>`<span>Kal</span><span aria-hidden="true">•</span><span>Aaj</span><span aria-hidden="true">•</span><span>Aur Kal</span>`;
 const shareTitle = 'Kal · Aaj · Aur Kal | IIMA Class of 2006';
 const shareDescription = 'Reconnect with classmates, revisit campus memories, and get ready for the IIMA Class of 2006 reunion.';
-const shareMeta = `<meta name="description" content="${e(shareDescription)}">
-  <meta property="og:type" content="website"><meta property="og:title" content="${e(shareTitle)}">
-  <meta property="og:description" content="${e(shareDescription)}"><meta name="twitter:card" content="summary">
-  <meta property="og:image" content="https://iima-class-of-2006.in/campus/logo.png">
-  <meta property="og:image:alt" content="IIM Ahmedabad logo">`;
+const shareMeta = (preview={}) => {
+  const title=preview.title||shareTitle,description=preview.description||shareDescription;
+  return `<meta name="description" content="${e(description)}">
+    <meta property="og:type" content="website"><meta property="og:title" content="${e(title)}">
+    <meta property="og:description" content="${e(description)}"><meta name="twitter:card" content="summary">
+    <meta property="og:site_name" content="IIMA Class of 2006">
+    ${preview.url?`<meta property="og:url" content="${e(preview.url)}">`:''}
+    <meta property="og:image" content="https://iima-class-of-2006.in/campus/logo.png">
+    <meta property="og:image:alt" content="IIM Ahmedabad logo">`;
+};
 const paths={like:'M20 8c0 4-8 9-8 9S4 12 4 8a4 4 0 0 1 8-1 4 4 0 0 1 8 1Z',comment:'M5 5h14v10h-7l-4 4v-4H5z',tag:'M4 5h9l7 7-7 7-9-9z M8 8h.1',edit:'M3 21l2-6L17 3a2.8 2.8 0 0 1 4 4L9 19z M5 15l4 4 M15 5l4 4',close:'m6 6 12 12M18 6 6 18'};
 const iconGraphic = kind => `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[kind]}"/></svg>`;
 const icon = (kind,label,attrs='') => `<button type="button" class="icon-action" aria-label="${e(label)}" data-tooltip="${e(label)}" ${attrs}>${iconGraphic(kind)}</button>`;
@@ -217,7 +222,7 @@ export const siteCSSVersion = (() => {
   return a.toString(36)+b.toString(36);
 })();
 export const siteStylesheet = '/styles/site-'+siteCSSVersion+'.css';
-export function render(title,body,member,{home=false,active=null,features}={}) {
+export function render(title,body,member,{home=false,active=null,features,sharePreview}={}) {
   const sectionOf = {Memories:'/memories',Classmates:'/people','December reunion':'/reunion',Gallery:'/gallery',Notifications:'/notifications',WhatsApp:'/wa/','WhatsApp Insights':'/wa/','Edit profile':'/people'};
   const current = active || (title===reunionTitle ? '/' : sectionOf[title]);
   const menu=navigationLinks(current,features);
@@ -233,7 +238,7 @@ export function render(title,body,member,{home=false,active=null,features}={}) {
     <details class="account"><summary aria-label="My profile menu">${portrait(member,false)}</summary>
       <div class="account-menu">${link('/people/'+member.id,'View profile')}
       ${member.role==='admin'?link('/admin','Admin View'):''}${themeSwitch('in-menu')}${form('/logout','','Log out')}</div></details></nav>`:'';
-  return new Response(`<!doctype html><html lang="en" data-theme="dark"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>${e(title)} · IIMA ’06</title><link rel="icon" href="/campus/logo.png"><link rel="preload" href="/fonts/source-serif-4.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="/fonts/source-sans-3.woff2" as="font" type="font/woff2" crossorigin>${shareMeta}<link rel="stylesheet" href="${siteStylesheet}"><body class="${home?'home ':''}${member?'member-site has-mobile-nav ':''}page-${slug}${banded?' page-band':''}"><header class="bar"><div class="mast"><a class="wordmark" href="/" aria-label="IIMA Class of 2006, home"><img src="/campus/logo.png" alt=""><span class="wm-iima">IIMA</span><span class="wm-class">Class of 2006</span></a>${nav}</div></header><main>${home?'':'<h1>'+e(title)+'</h1>'}${body}</main>${footer}${member?mobileNavigation(current,features):''}${member?'<script data-member="'+member.id+'" src="/social.js?v=27" defer></script>':''}</body></html>`,{headers:{'Content-Type':'text/html; charset=utf-8'}});
+  return new Response(`<!doctype html><html lang="en" data-theme="dark"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>${e(title)} · IIMA ’06</title><link rel="icon" href="/campus/logo.png"><link rel="preload" href="/fonts/source-serif-4.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="/fonts/source-sans-3.woff2" as="font" type="font/woff2" crossorigin>${shareMeta(sharePreview)}<link rel="stylesheet" href="${siteStylesheet}"><body class="${home?'home ':''}${member?'member-site has-mobile-nav ':''}page-${slug}${banded?' page-band':''}"><header class="bar"><div class="mast"><a class="wordmark" href="/" aria-label="IIMA Class of 2006, home"><img src="/campus/logo.png" alt=""><span class="wm-iima">IIMA</span><span class="wm-class">Class of 2006</span></a>${nav}</div></header><main>${home?'':'<h1>'+e(title)+'</h1>'}${body}</main>${footer}${member?mobileNavigation(current,features):''}${member?'<script data-member="'+member.id+'" src="/social.js?v=27" defer></script>':''}</body></html>`,{headers:{'Content-Type':'text/html; charset=utf-8'}});
 }
 export function whatsappRequirements(details, photos={}) {
   return [['dorm','Dorm number'],['nickname','Dorm name'],['city','Current city'],['life','Life, Lately'],['family','Family']]
@@ -770,7 +775,7 @@ export const page={
   attendancePreview(rows,csv){return `<p>${rows.length} RSVP updates.</p>${list(rows.map(r=>e(r.join(' · '))),'')}${form('/admin',field('action','attendance-apply')+field('rsvp',csv),'Apply import')}`;}
 };
 
-export function signIn({ selected, maskedEmail, next, mailHelp, feedback }) {
+export function signIn({ selected, maskedEmail, next, mailHelp, feedback, sharePreview }) {
   const selection = selected ? `
     <div class="selection">
       <strong>${e(selected.name)}</strong>
@@ -785,10 +790,10 @@ export function signIn({ selected, maskedEmail, next, mailHelp, feedback }) {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>${e(shareTitle)}</title>
+  <title>${e(sharePreview?.title||shareTitle)}</title>
   <link rel="icon" href="/campus/logo.png">
   <link rel="preload" href="/fonts/source-serif-4.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="/fonts/source-sans-3.woff2" as="font" type="font/woff2" crossorigin>
-  ${shareMeta}
+  ${shareMeta(sharePreview)}
   <style>
     ${fontFaces}
     ${tokens}
