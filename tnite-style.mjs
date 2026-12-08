@@ -77,6 +77,14 @@ export const tnCSS=`
 .tn-board-preview[open] .tn-board-preview-chevron{transform:translateY(.1rem) rotate(225deg)}
 .tn-board-preview-body{display:grid;gap:.45rem;margin:.3rem 0 .12rem;padding:.62rem .7rem;background:var(--paper);border:1px solid var(--line);border-radius:5px;font-size:.82rem;line-height:1.36;overflow-wrap:anywhere}
 .tn-war .tn-board-preview-body p,.tn-board-preview-body dl,.tn-board-preview-body ul{margin:0}
+.tn-board-people-strip{display:flex;align-items:center;flex-wrap:wrap;gap:.35rem .55rem;grid-column:1/-1;margin-inline-start:1.8rem;padding-block:.1rem .25rem}
+.tn-board-people-strip .meet-face,.tn-board-profile-list .meet-face{width:29px;height:29px;flex:0 0 29px}
+.tn-board-preview .meet-face img{object-fit:cover}
+.tn-board-people-strip .tn-board-more-faces{display:grid;place-items:center;background:var(--brick-wash);color:var(--brick-deep);font:750 .68rem var(--sans)}
+.tn-board-list-action{font:700 .75rem var(--sans);color:var(--brick)}
+.tn-board .tn-board-preview-body .tn-board-profile-list{padding:0;list-style:none}
+.tn-board .tn-board-profile-list a{display:flex;align-items:center;gap:.5rem;min-height:38px;color:var(--ink);text-decoration:none}
+.tn-board .tn-board-profile-list a:hover span:last-child,.tn-board .tn-board-profile-list a:focus-visible span:last-child{text-decoration:underline}
 .tn-board-preview-title{font-weight:750;color:var(--brick)}
 .tn-board-preview-body dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.2rem .6rem}
 .tn-board-preview-body dl div{display:flex;gap:.4rem;justify-content:space-between;align-items:baseline}

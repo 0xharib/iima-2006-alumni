@@ -245,3 +245,18 @@ test('choosing a cover collapses photo search in creation and editing without lo
     assert.equal(nodes['[data-cover-query]'].focused,true);
   }
 });
+
+test('members-mode site administrators without LSD designation cannot use any Editors Area route',async()=>{
+  const {sqlite,send}=desk();
+  sqlite.exec(`INSERT INTO roster(id,name,dorm,nickname) VALUES(3,'Site administrator','','');
+    INSERT INTO members(id,role,invited) VALUES(3,'admin',1)`);
+  const admin={me:3,editor:true};
+  assert.equal((await send('/lsd/contribute',admin)).status,200);
+  for(const path of ['/lsd/review','/lsd/review?add=offline','/lsd/review?offline-author-js=1']){
+    assert.equal((await send(path,admin)).status,404);
+  }
+  for(const action of ['create-offline','publish-offline','approve','publish','archive','delete-submission']){
+    assert.equal((await send('/lsd/review',{...admin,params:{action,entry:'11111111-1111-4111-8111-111111111111',author:'2',title:'Not authorized',body:'Words'}})).status,404);
+  }
+  assert.equal(sqlite.prepare('SELECT count(*) n FROM literary_submissions').get().n,0);
+});

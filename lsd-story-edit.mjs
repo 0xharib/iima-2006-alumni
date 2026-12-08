@@ -27,7 +27,7 @@ const metadataACL=`FROM literary_articles a JOIN literary_access access ON acces
       AND EXISTS(SELECT 1 FROM literary_review_articles r WHERE r.slug=a.slug)
       AND (a.author=viewer.id OR EXISTS(SELECT 1 FROM literary_reviewers r WHERE r.member=viewer.id)))
     OR (access.audience='members' AND a.published=1
-      AND (a.author=viewer.id OR viewer.role='admin' OR EXISTS(SELECT 1 FROM literary_reviewers r WHERE r.member=viewer.id)))
+      AND (a.author=viewer.id OR EXISTS(SELECT 1 FROM literary_reviewers r WHERE r.member=viewer.id)))
   )`;
 
 const stale=()=>new Response('This story changed since you opened the editor. Keep a copy of your changes and reload the edit page.',{status:409,headers:{'Cache-Control':'private, no-store'}});
@@ -61,10 +61,12 @@ function screen(article,canDelete){
     </section></div>`;
 }
 
-export async function literaryStoryEditor({req,post,article,canEdit,me,admin,db,one,all,sql,show,redirect,missing,invalid}){
+export async function literaryStoryEditor({req,post,article,canEdit,me,db,one,all,sql,show,redirect,missing,invalid}){
   if(!article||!canEdit||!me)return missing();
   const path='/lsd/'+encodeURIComponent(article.slug);
-  const canDelete=!!article.editor||(article.audience==='members'&&!!admin);
+  const acl=await one(`SELECT EXISTS(SELECT 1 FROM literary_reviewers er WHERE er.member=viewer.id) AS editor ${metadataACL}`,me,article.slug);
+  if(!acl)return missing();
+  const canDelete=!!acl.editor;
   if(!post)return req.method==='GET'?show('Edit story',screen(article,canDelete)):missing();
   if(req.method!=='POST')return missing();
   if(!/^application\/x-www-form-urlencoded(?:;|$)/i.test(req.headers.get('Content-Type')||''))return invalid('Use the story editor on this site.');
@@ -81,7 +83,7 @@ export async function literaryStoryEditor({req,post,article,canEdit,me,admin,db,
     const result=await db.batch([
       sql(`INSERT INTO literary_story_metadata(slug,revision)
         SELECT a.slug,? ${metadataACL}
-          AND (viewer.role='admin' AND access.audience='members' OR EXISTS(SELECT 1 FROM literary_reviewers er WHERE er.member=viewer.id))
+          AND EXISTS(SELECT 1 FROM literary_reviewers er WHERE er.member=viewer.id)
           AND coalesce((SELECT sm.revision FROM literary_story_metadata sm WHERE sm.slug=a.slug),'')=?
         ON CONFLICT(slug) DO UPDATE SET revision=excluded.revision`,claim,me,article.slug,revision),
       sql(`UPDATE literary_articles SET published=0 WHERE slug=? AND ${got}`,article.slug,article.slug,claim),

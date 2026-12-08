@@ -6,8 +6,7 @@ import {storyMemoryPicker} from './lsd-memory-picker.mjs';
 const queue='/lsd/review';
 const validEntry=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const editorAcl=`EXISTS(SELECT 1 FROM literary_access access JOIN members viewer ON viewer.id=? AND viewer.suspended=0
-  WHERE access.id=1 AND (EXISTS(SELECT 1 FROM literary_reviewers er WHERE er.member=viewer.id)
-    OR (access.audience='members' AND viewer.role='admin')))`;
+  WHERE access.id=1 AND EXISTS(SELECT 1 FROM literary_reviewers er WHERE er.member=viewer.id))`;
 const validLinks=`SELECT COALESCE(json_group_array(id),'[]') FROM (
   SELECT j.value AS id ${memoryLinkJoin} WHERE ${memoryLinkVisible} ORDER BY CAST(j.key AS INTEGER)
 )`;

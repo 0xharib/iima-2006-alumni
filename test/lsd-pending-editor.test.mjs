@@ -71,11 +71,12 @@ test('named reviewer can edit before publishing, without changing the byline or 
   assert.equal((await run({action:'publish',fields:draft(revision())})).status,404);
 });
 
-test('legacy approve keeps the original draft and gives a site admin members-mode publishing',async()=>{
+test('legacy approve keeps the original draft and restricts members-mode publishing to named editors',async()=>{
   const {sqlite,run}=setup('members');
-  assert.equal((await run({me:1})).status,200);
+  assert.equal((await run({me:1})).status,404);
+  assert.equal((await run({me:1,action:'approve',fields:{entry:id,action:'approve'}})).status,404);
   sqlite.exec("INSERT INTO removed_album_photos VALUES('cover',30)");
-  const result=await run({me:1,action:'approve',fields:{entry:id,action:'approve'}});
+  const result=await run({me:3,action:'approve',fields:{entry:id,action:'approve'}});
   assert.equal(result.status,303);
   const article=sqlite.prepare('SELECT * FROM literary_articles').get();
   assert.equal(article.author,2);

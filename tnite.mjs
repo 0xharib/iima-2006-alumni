@@ -117,7 +117,7 @@ function board(sections,key,kicker,title,empty){
       const segments=participation?`<span class="tn-segment-alumni" style="width:${(count/max*100).toFixed(3)}%"></span>`:
         categories.filter(([kind])=>row[kind]>0).map(([kind])=>`<span class="tn-segment-${kind}" style="width:${(row[kind]/max*100).toFixed(3)}%"></span>`).join('');
       return `<li data-board="${key}" data-section="${s.section}" data-total="${count}">
-      ${boardPreview({board:key,section:s.section,counts:row,alumniNames:s.previewAlumni,
+      ${boardPreview({board:key,section:s.section,counts:row,alumni:s.previewAlumni,
         summary:`<span class="tn-row"><span class="tn-rank">${count?'#'+(first+1):'·'}</span><span class="tn-letter flag-${s.section}">${s.section}</span><b>Section ${s.section}</b><strong>${count}</strong></span>`})}
       <div class="tn-track${participation?'':' tn-attendance-track'}" ${participation?'aria-hidden="true"':`role="img" aria-label="${mix}" title="${mix}"`}>${segments}</div></li>`;
     }).join('')}</ol><p class="tn-board-banter">${e(leaderboardBanter(sections,key))}</p></section>`;
@@ -150,7 +150,7 @@ function raceBoard(sections,race){
     <ol>${rows.map(r=>{
       const s=sections.find(x=>x.section===r.section);
       return `<li data-race="${race.key}" data-section="${r.section}" data-count="${r.count}" data-rank="${r.rank??''}">
-      ${boardPreview({board:race.key,section:r.section,counts:s.volunteers,alumniNames:s.previewAlumni,
+      ${boardPreview({board:race.key,section:r.section,counts:s.volunteers,alumni:s.previewAlumni,
         summary:`<span class="tn-race-row"><span class="tn-rank">${r.rank?'#'+r.rank:'·'}</span><span class="tn-letter flag-${r.section}">${r.section}</span><b>Section ${r.section}</b><small>${r.count}/${r.eligible}</small><strong>${rateLabel(r.count,r.eligible)}</strong></span>`})}
       <div class="tn-track" aria-hidden="true"><span class="tn-segment-${race.key}" style="width:${r.eligible?(r.count/r.eligible*100).toFixed(3):0}%"></span></div></li>`;
     }).join('')}</ol>

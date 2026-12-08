@@ -130,8 +130,7 @@ const pickerSource=String.raw`(() => {
 const access=`EXISTS(SELECT 1 FROM literary_access WHERE id=1 AND
   (audience='members' OR (audience='reviewers' AND EXISTS(SELECT 1 FROM literary_reviewers WHERE member=?))))`;
 const reviewer=`EXISTS(SELECT 1 FROM members reviewer_account WHERE reviewer_account.id=? AND reviewer_account.suspended=0
-  AND (EXISTS(SELECT 1 FROM literary_reviewers WHERE member=reviewer_account.id) OR (reviewer_account.role='admin'
-    AND EXISTS(SELECT 1 FROM literary_access WHERE id=1 AND audience='members'))))`;
+  AND EXISTS(SELECT 1 FROM literary_reviewers WHERE member=reviewer_account.id))`;
 const MAX_FORM_BYTES=300000; // percent encoding of up to 30k UTF-16 code units, plus fields
 async function readForm(req) {
   if(Number(req.headers.get('Content-Length'))>MAX_FORM_BYTES)return null;
@@ -233,7 +232,7 @@ function reviewPage(entries,flash='') {
 export async function literaryActions({path,post,req,me,db,one,all,sql,show,redirect,missing,invalid,editor,accessible}) {
   if(![contribute,review,coverSearch,coverScript].includes(path))return undefined;
   const reviewPath=path===review;
-  if(!me||(reviewPath?!editor:!accessible))return missing();
+  if(!me||(reviewPath?(!editor||!await one(`SELECT 1 AS allowed WHERE ${reviewer}`,me)):!accessible))return missing();
   const url=new URL(req.url);
   if(path===coverSearch || path===coverScript){
     if(req.method!=='GET')return missing();

@@ -75,14 +75,22 @@ test('preview write ACL permits the named reviewer, not a general admin or unrel
   assert.equal((await edit({me:3,changes:fields({revision:read().revision})})).status,404);
 });
 
-test('ordinary admins can edit only a published story in members mode',async()=>{
+test('members mode permits only the author and named editors to edit, and only editors to delete',async()=>{
   const {edit,read,fields,sqlite}=setup();
   sqlite.exec("UPDATE literary_access SET audience='members'");
   assert.equal((await edit({me:1,changes:fields()})).status,404);
   sqlite.exec("UPDATE literary_articles SET published=1");
-  assert.equal((await edit({me:1,changes:fields()})).status,303);
+  assert.equal((await edit({me:1})).status,404);
+  assert.equal((await edit({me:1,changes:fields({action:'delete-story'})})).status,404);
+  assert.equal((await edit({me:1,changes:fields()})).status,404);
+  assert.equal((await edit({me:4,changes:fields()})).status,404);
+  assert.doesNotMatch(await (await edit({me:2})).text(),/Confirm delete story/);
+  assert.equal((await edit({me:2,changes:fields({action:'delete-story'})})).status,404);
+  assert.equal((await edit({me:2,changes:fields()})).status,303);
   assert.equal(read().published,1);
-  assert.equal((await edit({me:4,changes:fields({revision:read().revision})})).status,404);
+  assert.match(await (await edit({me:3})).text(),/Confirm delete story/);
+  assert.equal((await edit({me:3,changes:fields({action:'delete-story',revision:read().revision})})).status,303);
+  assert.equal(read().published,0);
 });
 
 test('stale claim is denied atomically even using a pre-race access snapshot',async()=>{

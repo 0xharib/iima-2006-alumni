@@ -697,7 +697,7 @@ async function route(req, env, record, setViewer, ctx) {
         const s=person.ideas[slot],m=person.organizerIdeas[slot];
         return [[label,s],[label+' (organizer)',m&&m!==s?m:'']].filter(x=>x[1]);
       });
-      return person.alumni+person.spouses+person.kids?[{...person,id:row.member,section:row.section,name:row.name,directAlumni:Number(row.alumni)===1,note:row.note,ideaLines:ideas}]:[];
+      return person.alumni+person.spouses+person.kids?[{...person,id:row.member,section:row.section,name:row.name,note:row.note,ideaLines:ideas}]:[];
     });
   };
   const renderEdition=async(c,choices,section,draft,asAttendee=true,homePilot=false)=>{
@@ -722,12 +722,15 @@ async function route(req, env, record, setViewer, ctx) {
     }
     const allowed=checks.every(check=>check.complete)||admin||homePilot;
     const photo=id=>allowed?choices.photos.find(p=>p.id===id):null;
-    const leaderIds=[...new Set(leaders.map(p=>p.id))];
-    const portraits=leaderIds.length?await all(`SELECT r.id, ${portrait} AS portrait FROM roster r ${seedJoin}
-      WHERE r.id IN (${leaderIds.map(()=>'?').join(',')})`,+pilot,...leaderIds):[];
+    const previewAlumni=demo?[]:manageEntries.filter(p=>p.alumni);
+    const portraitIds=[...new Set([...leaders,...previewAlumni].map(p=>p.id))];
+    const portraits=portraitIds.length?await all(`SELECT r.id, ${portrait} AS portrait FROM roster r ${seedJoin}
+      WHERE r.id IN (SELECT value FROM json_each(?))`,+pilot,JSON.stringify(portraitIds)):[];
+    const getPortrait=new Map(portraits.map(p=>[p.id,p.portrait]));
     for(const s of stats){
       const t=c.teams[s.section];
-      Object.assign(s,{previewAlumni:demo?[]:manageEntries.filter(p=>p.section===s.section&&p.directAlumni).map(p=>p.name),leaders:leaders.filter(p=>p.section===s.section).map(p=>({...p,portrait:portraits.find(r=>r.id===p.id)?.portrait})),
+      Object.assign(s,{previewAlumni:previewAlumni.filter(p=>p.section===s.section).map(p=>({id:p.id,name:p.name,portrait:getPortrait.get(p.id)})),
+        leaders:leaders.filter(p=>p.section===s.section).map(p=>({...p,portrait:getPortrait.get(p.id)})),
         message:t.cry,banter:t.banter,featured:t.acts,pictures:[photo(t.photo),photo(t.second)].filter(Boolean)});
     }
     const attending=draft&&!homePilot?asAttendee:!!record;
@@ -932,7 +935,7 @@ async function route(req, env, record, setViewer, ctx) {
         return slug==='memory-search'?literaryMemorySearch({req,all,accessible}):literaryMemoryPickerScript();
       }
       return await literaryActions({path,post,req,me,db,one,all,sql,show,redirect,missing,invalid,
-        editor:issueAllowed&&(!!access.editor||(access.audience==='members'&&admin)),accessible}) ?? missing();
+        editor:issueAllowed&&!!access.editor,accessible}) ?? missing();
     }
     if(post&&!editing)return missing();
     const base=`FROM literary_articles a JOIN roster r ON r.id=a.author ${seedJoin}
@@ -952,8 +955,7 @@ async function route(req, env, record, setViewer, ctx) {
       const entries=(await all(`SELECT ${fields} ${base} WHERE ${literaryVisible} ORDER BY a.position,a.slug`,+pilot,me))
         .map(row=>({...row,cover:parseCover(row)}));
       if(!entries.length)return missing();
-      const canReview=!!await one(`SELECT 1 AS allowed WHERE EXISTS(SELECT 1 FROM literary_reviewers WHERE member=?)
-        OR (?=1 AND EXISTS(SELECT 1 FROM literary_access WHERE id=1 AND audience='members'))`,me,+admin);
+      const canReview=!!await one('SELECT 1 AS allowed FROM literary_reviewers WHERE member=?',me);
       return renderPage('Literary Symposium Desk',literaryDesk(entries,{canReview}),member,{home:true,active:'/lsd'});
     }
     const summary=await one(`SELECT ${fields},a.body,a.photos,meta.links,
@@ -967,7 +969,7 @@ async function route(req, env, record, setViewer, ctx) {
       ${base} WHERE a.slug=? AND ${literaryDirect}`,me,me,+pilot,slug,me,me);
     if(!summary)return missing();
     const article={...summary,cover:parseCover(summary),linkIds:parseLiteraryIds(summary.links),
-      canEdit:summary.author===me||!!summary.editor||(summary.audience==='members'&&admin)};
+      canEdit:summary.author===me||!!summary.editor};
     if(editing){
       if(!article.canEdit)return missing();
       if(!post)article.linkedMemories=await readMemoryLinks(all,article.linkIds);

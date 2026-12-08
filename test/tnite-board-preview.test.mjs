@@ -25,21 +25,25 @@ test('section previews are native, initially collapsed, and use the correct boar
   assert.equal(render('constructor'),summary);
 });
 
-test('only pre-authorized adult self-signup names render, escaped and bounded',()=>{
-  const alumniNames=['One <b>alum</b>','Second','Third','one@site.test','+91 12345 67890',{household:'Private Family'}];
-  for (const board of ['attendance','spouses','kids','outside']) {
-    assert.doesNotMatch(render(board,{alumniNames}),/One|Second|Third|Private Family|site\.test|12345/);
+test('the preview shows a compact avatar stack and a complete linked list without exposing private fields',()=>{
+  const alumni=[{id:1,name:'One <b>alum</b>',portrait:'portrait/1',note:'Private role'},
+    {id:2,name:'Second'},{id:3,name:'Third'},{id:4,name:'one@site.test',portrait:'portrait/4'},
+    {id:5,name:'+91 12345 67890'},{household:'Private Family'}];
+  for(const board of ['attendance','spouses','kids','outside']){
+    assert.doesNotMatch(render(board,{alumni}),/One|Second|Third|Private Family|site\.test|12345|tn-board-people-strip/);
   }
-  for (const board of ['volunteers','alumni']) {
-    const html=render(board,{alumniNames});
-    assert.match(html,/Alumni who signed themselves up/);
-    assert.match(html,/One &lt;b&gt;alum&lt;\/b&gt;/);
-    assert.match(html,/Second/);
-    assert.doesNotMatch(html,/<b>alum<\/b>|Third|Private Family|site\.test|12345/);
+  for(const board of ['volunteers','alumni']){
+    const html=render(board,{alumni});
+    assert.match(html,/<summary>[\s\S]*meet-faces[\s\S]*src="\/media\/portrait\/1\?w=96"[\s\S]*View 2 alumni[\s\S]*<\/summary>/);
+    assert.match(html,/Alumni taking part[\s\S]*href="\/people\/1"[\s\S]*One &lt;b&gt;alum&lt;\/b&gt;/);
+    assert.match(html,/href="\/people\/2"[\s\S]*class="initials"/);
+    assert.doesNotMatch(html,/<b>alum<\/b>|Third|Private role|Private Family|site\.test|12345/);
   }
-  assert.doesNotMatch(render('alumni'),/Alumni who signed themselves up/);
-  const html=render('alumni',{counts:{alumni:8},alumniNames:['Zed','Yan','Xena','Wes','Vik','Usha','Tina','Sana','Sana']});
-  assert.match(html,/\+ 2 more self-signups/);
-  assert.doesNotMatch(html,/Yan|Zed/);
-  assert.doesNotMatch(render('alumni',{counts:{alumni:0},alumniNames:['Should not appear']}),/Should not appear/);
+  assert.doesNotMatch(render('alumni'),/tn-board-people-strip|Alumni taking part/);
+  const long=Array.from({length:8},(_,i)=>({id:i+1,name:'Alum '+(i+1)}));
+  const html=render('alumni',{counts:{alumni:8},alumni:long});
+  assert.match(html,/>\+3<\/span>/);
+  assert.equal(html.match(/href="\/people\//g).length,8);
+  assert.match(html,/Alum 8/);
+  assert.doesNotMatch(render('alumni',{counts:{alumni:0},alumni:long}),/tn-board-people-strip/);
 });

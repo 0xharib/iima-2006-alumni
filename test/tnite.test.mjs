@@ -324,6 +324,7 @@ test('the Leaders area scopes roster details, clickable previews, and pre-volunt
   const [admin,attendee,leadA,leadB]=await Promise.all([1,2,3,4].map(i=>session(i,'caac'+i)));
   assert.equal((await call(sign,attendee,{action:'save',self:'1',spouse:'1',idea_self:'A private duet',idea_spouse:'A private drum part'})).status,303);
   assert.equal((await call(sign,leadB,{action:'save',self:'1',idea_self:'B confidential role'})).status,303);
+  sqlite.prepare("INSERT INTO profile_fields(member,field,value) VALUES(2,'portraitObject','participant.jpg')").run();
   const yours=await body(await call('/tnite',leadA));
   const privatePanel=yours.slice(yours.indexOf('id="tn-organizer"'));
   assert.match(privatePanel,/<h2 id="tn-leaders-title">Leaders/);
@@ -336,7 +337,9 @@ test('the Leaders area scopes roster details, clickable previews, and pre-volunt
   const publicHTML=await body(await call('/tnite',attendee));
   assert.match(publicHTML,previewCounts);
   assert.doesNotMatch(publicHTML.match(previewCounts)[0],/Test Classmate|A private duet|A private drum part/);
-  assert.match(yours.match(previewCounts)[0],/Test Classmate/);
+  assert.match(yours.match(previewCounts)[0],/meet-faces[\s\S]*media\/portrait\/2\?w=96[\s\S]*Test Classmate/);
+  assert.match(yours.match(previewCounts)[0],/href="\/people\/3"/); // Automatically counted leader.
+  assert.doesNotMatch((await body(await call('/tnite',leadB))).match(previewCounts)[0],/meet-faces|Test Classmate/);
   assert.doesNotMatch(yours.match(previewCounts)[0],/A private duet|A private drum part/);
 
   const prevol={action:'save',member:'2',household:'1',kid:'1',idea_kid1:'A shared performance'};

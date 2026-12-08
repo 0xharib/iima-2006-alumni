@@ -357,3 +357,32 @@ test('only LSD editors can delete pending submissions and published stories; arc
   assert.equal(sqlite.prepare('SELECT state FROM literary_submissions WHERE id=?').get(published).state,'archived');
   assert.equal(sqlite.prepare('SELECT links FROM literary_story_metadata WHERE slug=?').get(slug).links,'["keep-memory"]');
 });
+
+test('batch launch shows the LSD issue to members but only designated editors can enter the Editors Area',async()=>{
+  const {sqlite,call,session}=fixture();
+  sqlite.exec(`
+    INSERT INTO literary_reviewers VALUES(2);
+    INSERT INTO roster VALUES(3,'Batch Member','D3','');
+    INSERT INTO members(id,role,invited) VALUES(3,'member',1);
+    INSERT INTO literary_articles VALUES('batch-essay',3,'Batch essay','','Essay','["Story copy"]','[]',1,1);
+    INSERT INTO literary_review_articles VALUES('batch-essay');
+    UPDATE literary_access SET audience='members';
+  `);
+  const [siteAdmin,editor,author]=await Promise.all([1,2,3].map(id=>session(id,'cdd'+id)));
+  for(const viewer of [siteAdmin,editor,author]){
+    assert.match(await body(await call('/',viewer)),/Read the journal/);
+    assert.match(await body(await call('/lsd',viewer)),/Batch essay/);
+    assert.match(await body(await call('/lsd/batch-essay',viewer)),/Story copy/);
+  }
+  for(const viewer of [siteAdmin,author]){
+    assert.doesNotMatch(await body(await call('/lsd',viewer)),/Editors Area/);
+    assert.equal((await call('/lsd/review',viewer)).status,404);
+    assert.equal((await call('/lsd/review?add=offline',viewer)).status,404);
+  }
+  assert.match(await body(await call('/lsd',editor)),/Editors Area/);
+  assert.equal((await call('/lsd/review',editor)).status,200);
+  assert.equal((await call('/lsd/batch-essay/edit',siteAdmin)).status,404);
+  assert.equal((await call('/lsd/batch-essay/edit',author)).status,200);
+  assert.equal((await call('/lsd/batch-essay/edit',editor)).status,200);
+  assert.equal((await call('/lsd')).status,303);
+});
