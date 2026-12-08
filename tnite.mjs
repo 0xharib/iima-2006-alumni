@@ -23,11 +23,23 @@ export function boundedVolunteer(row,family){
   return {alumni:Number(Number(row?.alumni)===1),spouses:Math.min(Number(Number(row?.spouse)===1),family.spouses),
     kids:childSlots.length,childSlots,ideas};
 }
-const participationCategories=[...categories,['outside','Moral support']];
-export const outsideEligibility=(member='r.id')=>`NOT EXISTS(SELECT 1 FROM reunion_tracker yes WHERE yes.member=${member} AND yes.status='attending')`;
 const attendanceTotal=s=>s.alumni+s.spouses+s.kids;
 const total=s=>attendanceTotal(s)+(s.outside||0);
+export const outsideEligibility=(member='r.id')=>`NOT EXISTS(SELECT 1 FROM reunion_tracker yes WHERE yes.member=${member} AND yes.status='attending')`;
 export const rateLabel=(have,eligible)=>eligible?`${Math.round(have/eligible*100)}%`:'–';
+export function organizerPeople(row){
+  if(!row)return {};
+  let people;
+  try{people=JSON.parse(row.people||'{}');}catch{}
+  if(people&&Object.keys(people).length)return people;
+  return {self:row.idea||''};
+}
+export function mergeVolunteer(direct,manual,family,automatic=false){
+  const signup=boundedVolunteer(direct,family),people=organizerPeople(manual);
+  const organizer=boundedVolunteer({alumni:+Object.hasOwn(people,'self'),spouse:+Object.hasOwn(people,'spouse'),kids:0,ideas:JSON.stringify(people)},family);
+  const childSlots=[...new Set([...signup.childSlots,...organizer.childSlots])].sort((a,b)=>a-b);
+  return {...signup,alumni:Number(automatic||!!signup.alumni||!!organizer.alumni),spouses:Math.max(signup.spouses,organizer.spouses),kids:childSlots.length,childSlots,organizerIdeas:people};
+}
 export function configuredLeaders(teams,people){
   return Object.entries(teams).flatMap(([section,t])=>[t.lead,t.colead].flatMap((id,i)=>{
     if(!id||i&&id===t.lead)return [];
@@ -38,7 +50,7 @@ export function configuredLeaders(teams,people){
 export async function standings(all,leaders=[]) {
   const [members,outside]=await Promise.all([all(`SELECT rs.section,t.member,t.spouse,t.children,l.details,
       v.alumni AS volunteered_alumni,v.spouse AS volunteered_spouse,v.kids AS volunteered_kids,v.ideas,
-      o.member IS NOT NULL AS organizer
+      o.member AS organizer,o.idea AS organizer_idea,o.people AS organizer_people
       FROM reunion_tracker t JOIN roster_sections rs ON rs.member=t.member
       LEFT JOIN reunion_logistics l ON l.member=t.member
       LEFT JOIN tnite_volunteers v ON v.member=t.member LEFT JOIN tnite_organizer_lineup o ON o.member=t.member
@@ -52,8 +64,8 @@ export async function standings(all,leaders=[]) {
   return sections.map(section=>{
     const attendance={...zero},volunteers={...zero},volunteered=new Set();
     for(const r of members.filter(r=>r.section===section)){
-      const family=volunteerFamily(r), signup=boundedVolunteer({alumni:r.volunteered_alumni,spouse:r.volunteered_spouse,kids:r.volunteered_kids,ideas:r.ideas},family);
-      if(r.organizer||prevol.has(Number(r.member)))signup.alumni=1;
+      const family=volunteerFamily(r), signup=mergeVolunteer({alumni:r.volunteered_alumni,spouse:r.volunteered_spouse,kids:r.volunteered_kids,ideas:r.ideas},
+        r.organizer?{idea:r.organizer_idea,people:r.organizer_people}:null,family,prevol.has(Number(r.member)));
       if(signup.alumni)volunteered.add(Number(r.member));
       for(const [key] of categories){attendance[key]+=family[key];volunteers[key]+=signup[key];}
     }
@@ -93,22 +105,46 @@ function archiveFrame(p,hero=false) {
 function board(sections,key,kicker,title,empty){
   const order=[...sections].sort((a,b)=>total(b[key])-total(a[key])||a.section.localeCompare(b.section));
   const max=total(order[0][key])||1, sum=order.reduce((n,s)=>n+total(s[key]),0);
-  const participation=key==='volunteers',labels=participation?participationCategories:categories;
+  const participation=key==='volunteers';
   const supporters=participation?order.reduce((n,s)=>n+(s.volunteers.outside||0),0):0;
-  return `<section class="tn-board"><p class="tn-label">${kicker}</p><div class="tn-board-top"><h3>${title}</h3><strong>${sum}</strong></div>
-    ${participation?`<p class="tn-board-summary">${sum-supporters} in person · ${supporters} supporting from outside</p>`:''}
-    ${sum===0?`<p class="tn-empty">${empty}</p>`:''}
+  return `<section class="tn-board tn-main-board"><p class="tn-label">${kicker}</p><div class="tn-board-top"><h3>${title}</h3><strong>${sum}</strong></div>
+    ${participation?`<p class="tn-board-summary">${sum-supporters} in person · ${supporters} backing from outside</p>`:''}
     <ol>${order.map(s=>{const row=s[key],count=total(row),first=order.findIndex(x=>total(x[key])===count);
       return `<li data-board="${key}" data-section="${s.section}" data-total="${count}">
       <div class="tn-row"><span class="tn-rank">${count?'#'+(first+1):'·'}</span><span class="tn-letter flag-${s.section}">${s.section}</span><b>Section ${s.section}</b><strong>${count}</strong></div>
-      <div class="tn-track" aria-hidden="true">${labels.map(([k])=>`<span class="tn-segment-${k}" style="width:${((row[k]||0)/max*100).toFixed(4)}%"></span>`).join('')}</div>
-      <div class="tn-counts ${participation?'tn-participation-rates':''}">${labels.map(([k,label])=>{
-        const n=row[k]||0,eligible=k==='outside'?s.outsideEligible:s.attendance[k];
-        return participation?`<span class="tn-rate"><b><i class="tn-segment-${k}"></i>${label}</b><span>${n} of ${eligible} · <strong>${rateLabel(n,eligible)}</strong></span></span>`:`<span><i class="tn-segment-${k}"></i>${n} ${label}</span>`;
-      }).join('')}</div></li>`;
-    }).join('')}</ol>
-    ${participation?'<p class="tn-rate-note">Rates are by section: alumni, spouses and kids out of those attending; moral support out of alumni not RSVP’d yes. A dash means nobody is eligible in that group.</p>':''}
-    <p class="tn-board-banter">${e(leaderboardBanter(sections,key))}</p></section>`;
+      <div class="tn-track" aria-hidden="true"><span class="tn-segment-${participation?'alumni':'outside'}" style="width:${(count/max*100).toFixed(3)}%"></span></div></li>`;
+    }).join('')}</ol><p class="tn-board-banter">${e(leaderboardBanter(sections,key))}</p></section>`;
+}
+const races=[
+  {key:'alumni',title:'Alumni Take the Mic',label:'01 / THE ORIGINAL CAST',empty:'The original cast is still negotiating its appearance fees.',lead:'has dibs on the mic',tail:'is apparently waiting for an encore before making an entrance.'},
+  {key:'spouses',title:'Spouses Are In the Game',label:'02 / THE WILD CARDS',empty:'The spouses have wisely declined to pick a side. For now.',lead:'is letting the spouses do the heavy lifting',tail:'is still explaining twenty years of section politics over dinner.'},
+  {key:'kids',title:'Baccha Party',label:'03 / THE NEXT GENERATION',empty:'The baccha party is still in rehearsals. Or at snack time.',lead:'has unleashed the next generation',tail:'may need to renegotiate the terms of snack time.'},
+  {key:'outside',title:'Govt from Outside',label:'04 / MORAL SUPPORT',empty:'The outside benches are quiet. Has anyone checked WhatsApp?',lead:'has the loudest opposition benches',tail:'is still typing…'}
+];
+export function rankRace(sections,key){
+  const rows=sections.map(s=>({section:s.section,count:s.volunteers[key]||0,eligible:(key==='outside'?s.outsideEligible:s.attendance[key])||0}));
+  const compare=(a,b)=>b.count*a.eligible-a.count*b.eligible;
+  return rows.sort((a,b)=>Number(!!b.eligible)-Number(!!a.eligible)||compare(a,b)||a.section.localeCompare(b.section))
+    .map((row,i,order)=>({...row,rank:row.eligible&&row.count?1+order.findIndex(r=>r.eligible&&compare(row,r)===0):null}));
+}
+function raceJoke(rows,race){
+  const active=rows.filter(r=>r.eligible);
+  if(!active.some(r=>r.count))return race.empty;
+  const heads=active.filter(r=>r.rank===1);
+  if(heads.length===active.length)return 'Everyone’s level. Enjoy this rare moment of cross-section harmony.';
+  if(heads.length>1)return joinSections(heads)+' are level. Someone blink first.';
+  const tail=active.at(-1);
+  return joinSections(heads)+' '+race.lead+'.'+(tail&&tail.section!==heads[0].section?' Section '+tail.section+' '+race.tail:'');
+}
+function raceBoard(sections,race){
+  const rows=rankRace(sections,race.key),sum=rows.reduce((n,r)=>n+r.count,0);
+  return `<section class="tn-board tn-race-board" id="tn-race-${race.key}"><p class="tn-label">${race.label}</p>
+    <div class="tn-board-top"><h3>${race.title}</h3><strong aria-label="${sum} across all sections">${sum}</strong></div>
+    <ol>${rows.map(r=>`<li data-race="${race.key}" data-section="${r.section}" data-count="${r.count}" data-rank="${r.rank??''}">
+      <div class="tn-race-row"><span class="tn-rank">${r.rank?'#'+r.rank:'·'}</span><span class="tn-letter flag-${r.section}">${r.section}</span><b>Section ${r.section}</b>
+      <small>${r.count}/${r.eligible}</small><strong>${rateLabel(r.count,r.eligible)}</strong></div>
+      <div class="tn-track" aria-hidden="true"><span class="tn-segment-${race.key}" style="width:${r.eligible?(r.count/r.eligible*100).toFixed(3):0}%"></span></div></li>`).join('')}</ol>
+    <p class="tn-board-banter">${e(raceJoke(rows,race))}</p></section>`;
 }
 function rulesNotes(config){
   const lines=String(config.rules||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
@@ -156,28 +192,42 @@ function volunteer({own,attending,config,preview,family,selection,note,notice,pr
     ${supporting?'<button class="tn-remove" name="support" value="remove">Withdraw my support</button>':`<button class="tn-join" name="support" value="add">${simulationUI?'Try outside support':'Count me in from outside'}</button>`}
   </form>`:''}</section>`;
 }
-function namePicker(id,label,options){
+function namePicker(id,label,options,households=null){
   return `<fieldset class="tn-name-picker" data-tn-pick><legend>${e(label)}</legend>
     <div class="tn-name-query"><label for="tn-name-${id}">Search by name or nickname</label><input id="tn-name-${id}" type="search" maxlength="100" autocomplete="off" aria-controls="tn-results-${id}" placeholder="Start typing a name…" aria-describedby="tn-status-${id}"></div>
     <p id="tn-status-${id}" class="tn-search-status" data-tn-pick-status aria-live="polite"></p>
     <p class="tn-search-selected" data-tn-selected hidden aria-live="polite"></p>
     <div class="tn-results" id="tn-results-${id}">${options.map((p,i)=>{
       const label=p.name+' · Section '+p.section;
-      return `<label data-tn-result="${e(label+' '+(p.nickname||''))}" data-tn-label="${e(label)}"><input type="radio" name="member" value="${p.id}" ${i===0?'required':''}>
+      const household=households?` data-tn-family="${e(JSON.stringify({spouse:p.spouses,kids:p.kids,people:organizerPeople(households.get(Number(p.id)))}))}"`:'';
+      return `<label data-tn-result="${e(label+' '+(p.nickname||''))}" data-tn-label="${e(label)}"${household}><input type="radio" name="member" value="${p.id}" ${i===0?'required':''}>
       <span>${e(p.name)} <small>Section ${e(p.section)}${p.nickname&&p.nickname.trim()!==p.name.trim()?' · '+e(p.nickname):''}</small></span></label>`;
     }).join('')||'<p>No eligible classmates.</p>'}</div></fieldset>`;
+}
+function householdEditor(){
+  const rows=[['self','Alum','self','1'],['spouse','Spouse','spouse','1'],
+    ...Array.from({length:10},(_,i)=>['kid'+i,'Child '+(i+1),'kid',i])];
+  return `<fieldset class="tn-organizer-household" data-tn-household><legend>Who has volunteered?</legend>
+    <p data-tn-household-hint>Search for a classmate to see their household.</p><div class="tn-picks">
+    ${rows.map(([slot,label,fieldName,value])=>`<div class="tn-vol-option" data-family-slot="${slot}" hidden>
+      <input type="checkbox" name="${fieldName}" id="tn-org-${slot}" value="${value}" disabled>
+      <label for="tn-org-${slot}">${label}</label>
+      <label class="tn-talent" for="tn-org-idea-${slot}">What are they doing? <small>optional</small><input id="tn-org-idea-${slot}" name="idea_${slot}" maxlength="180" placeholder="Emcee, dance, backstage…" disabled></label>
+    </div>`).join('')}</div></fieldset>`;
 }
 export function organizerPanel({options,entries,leaders,saved,leaderDraft,leaderOptions,revision,sectionSaved}){
   const names=new Map([...options,...leaders].map(p=>[Number(p.id),p]));
   const active=new Map(entries.map(p=>[Number(p.member),p]));
   const rows=[...new Set([...leaders.map(p=>Number(p.id)),...active.keys()])];
   return `<section class="tn-organizer" id="tn-organizer"><details ${saved?'open':''}><summary>Organizer tools · Pre-volunteer someone</summary>
-    <p>Section leads already count. Add an attending classmate and an optional role. Names and notes stay in organizer tools. <a href="/tnite/volunteers">See full volunteer roster</a></p>
+    <p>Section leads already count. Add an attendee, spouse or kids from their confirmed household, with an optional role for each. Names and notes stay in organizer tools. <a href="/tnite/volunteers">See full volunteer roster</a></p>
     ${saved?`<p role="status">${saved==='removed'?'Organizer entry removed. Any self-signup or leader spot still counts.':'Organizer entry saved.'}</p>`:''}
-    <form action="/tnite/organizer" method="post" class="tn-organizer-form">${namePicker('attendee','Find an attendee',options)}
-    <label>What are they doing? <input name="idea" maxlength="180" placeholder="Opening song, emcee, backstage…"></label><button type="submit" name="action" value="save">Pre-volunteer / update</button></form>
+    <form action="/tnite/organizer" method="post" class="tn-organizer-form tn-organizer-household-form">
+      ${field('household','1')}${namePicker('attendee','Find an attendee',options,active)}${householdEditor()}
+      <noscript><p>Enable JavaScript to choose household members in Organizer tools.</p></noscript>
+      <button type="submit" name="action" value="save">Save pre-volunteers</button></form>
     ${rows.length?`<ul>${rows.map(id=>{const p=names.get(id);if(!p)return '';const entry=active.get(id),lead=leaders.some(l=>Number(l.id)===id);
-      return `<li><b>${e(p.name)}</b> · Section ${e(p.section)}${lead?' · Lead':''}${entry?.idea?`<span> · ${e(entry.idea)}</span>`:''}
+      return `<li><b>${e(p.name)}</b> · Section ${e(p.section)}${lead?' · Lead':''}${entry?`<ul class="tn-organizer-roles">${Object.entries(organizerPeople(entry)).map(([slot,idea])=>`<li>${slot==='self'?'Alum':slot==='spouse'?'Spouse':'Child '+(Number(slot.slice(3))+1)}${idea?' · '+e(idea):''}</li>`).join('')}</ul>`:''}
         ${entry?`<form action="/tnite/organizer" method="post">${field('member',id)}<button name="action" value="remove">Remove organizer entry</button></form>`:''}</li>`;
     }).join('')}</ul>`:''}
     </details>
@@ -192,7 +242,7 @@ export function organizerPanel({options,entries,leaders,saved,leaderDraft,leader
         ${current.length<2&&roster.length?`<form class="tn-leader-add" action="/tnite/organizer/leaders" method="post">${hidden}${namePicker('leader-'+section,'Find a Section '+section+' classmate',roster)}<button type="submit" name="action" value="add">Add leader</button></form>`:current.length===2?'<p>Remove a leader before adding another.</p>':''}
       </details>`;
     }).join('')}</div></details>
-    <script src="/tnite/organizer-search.js?v=1" defer></script></section>`;
+    <script src="/tnite/organizer-search.js?v=2" defer></script></section>`;
 }
 export function invitation(sections,own,attending,standalone,config,preview=false,formState={}) {
   const heading=standalone?'h1':'h2';
@@ -216,9 +266,11 @@ export function invitation(sections,own,attending,standalone,config,preview=fals
     ${archiveFrame(config.heroPhoto,true)||'<div class="tn-stub" aria-hidden="true"><span>ADMIT<br>ALL FOUR</span><small>SECTION WARS / IIMA / ’06</small></div>'}</div>
     <div class="tn-chants" aria-hidden="true"><span>SECTION A</span><span>★</span><span>SECTION B</span><span>★</span><span>SECTION C</span><span>★</span><span>SECTION D</span></div></header>
     <div class="tn-paper" id="tn-standings"><p class="tn-label">01 / The scoreboards</p><h2>Who’s bringing the noise?</h2>
-    <p>Two boards, two bragging rights. Reunion headcount on one, T-NITE participation on the other.</p>
+    <p>Six races. Six chances for a different section to get insufferable.</p>
     ${formState.sample?'<p class="tn-sample">Staging example · fictional counts</p>':''}
-    <div class="tn-boards">${board(sections,'attendance','THE JAIPUR ROLL CALL','Reunion attendees','No confirmed attendees to show yet.')}${board(sections,'volunteers','THE T-NITE ROLL CALL','T-NITE participants','Clean slate. Who’s putting their section on the board first?')}</div></div>
+    <div class="tn-boards">${board(sections,'attendance','01 / WHO’S COMING','Jaipur Roll Call')}${board(sections,'volunteers','02 / WHO’S IN','T-NITE Roll Call')}</div>
+    <div class="tn-race-intro"><h3>More ways to win</h3><p>The four races below rank sections by the share of each group taking part. Outside support is out of alumni not RSVP’d yes.</p><p class="tn-swipe-hint">Swipe for the next race ›</p></div>
+    <div class="tn-race-deck" tabindex="0" role="region" aria-label="Four separate participation leaderboards">${races.map(r=>raceBoard(sections,r)).join('')}</div></div>
     ${rulesNotes(config)}
     ${volunteer({own,attending,config,preview,family:zero,selection:zero,...formState})}
     <div class="tn-paper tn-sections" id="tn-sections"><p class="tn-label">04 / The section captains</p><h2>Know Your Leaders</h2><div class="tn-teams">${cards}</div>

@@ -190,8 +190,8 @@ test('section leader controls are organizer-only, revision-safe, section-bound a
   assert.match(home,/Search by name or nickname/);
   assert.match(home,/Section leaders/);
   assert.doesNotMatch(home,/select name="member"/);
-  assert.match(home,/src="\/tnite\/organizer-search.js\?v=1"/);
-  const script=await call('/tnite/organizer-search.js?v=1');
+  assert.match(home,/src="\/tnite\/organizer-search.js\?v=2"/);
+  const script=await call('/tnite/organizer-search.js?v=2');
   assert.equal(script.status,200);assert.match(script.headers.get('content-type'),/javascript/);
   assert.equal((await write(attendee,{action:'add',member:'2',section:'A'})).status,404);
   assert.equal((await write(organizer,{action:'add',member:'4',section:'A'})).status,400);
@@ -233,8 +233,8 @@ test('outside support is separate from in-person participation, counts once and 
   for(let i=0;i<2;i++)assert.equal((await call(route,supporter,{support:'add'})).status,303);
   const shown=await body(await call('/tnite?support=saved',supporter));
   row(shown,'volunteers','A',2);row(shown,'attendance','A',5);
-  assert.match(shown,/Moral support<\/b><span>1 of 1 · <strong>100%/);
-  assert.match(shown,/Alumni<\/b><span>1 of 2 · <strong>50%/);
+  assert.match(shown,/data-race="outside" data-section="A" data-count="1" data-rank="1"[\s\S]*?<small>1\/1<\/small><strong>100%/);
+  assert.match(shown,/data-race="alumni" data-section="A" data-count="1"[\s\S]*?<small>1\/2<\/small><strong>50%/);
   assert.match(shown,/has your moral support/);
   assert.equal(sqlite.prepare('SELECT count(*) n FROM tnite_outside_support').get().n,1);
   assert.equal((await call(route,supporter,{support:'remove'})).status,303);
@@ -260,4 +260,44 @@ test('outside support trial respects private preview and does not create a produ
   const example=await body(await call('/tnite/preview?section=B&audience=nonattendee&support=add',organizer));
   assert.match(example,/Nothing was saved/);
   assert.equal(sqlite.prepare('SELECT count(*) n FROM tnite_outside_support').get().n,0);
+});
+
+test('organizers can save roles per household member; merged signups union overlapping and disjoint children',async()=>{
+  const {sqlite,session,call}=setup();
+  const [organizer,alum,sectionLead,otherLead]=await Promise.all([1,2,3,4].map(i=>session(i,'faaa'+i)));
+  const path='/tnite/organizer';
+  const manual={action:'save',member:'2',household:'1',spouse:'1',kid:'0',idea_spouse:'Play tabla',idea_kid0:'Lead the warm-up'};
+  assert.equal((await call(path,alum,manual)).status,404);
+  assert.equal((await call(path,organizer,{...manual,kid:'2'})).status,400);
+  for(let i=0;i<2;i++)assert.equal((await call(path,organizer,manual)).status,303);
+  const stored=JSON.parse(sqlite.prepare('SELECT people FROM tnite_organizer_lineup WHERE member=2').get().people);
+  assert.deepEqual(stored,{spouse:'Play tabla',kid0:'Lead the warm-up'});
+  let html=await body(await call('/tnite',alum));
+  row(html,'volunteers','A',3);
+  assert.doesNotMatch(html,/Play tabla|Lead the warm-up/);
+  assert.match(html,/data-race="spouses" data-section="A" data-count="1"/);
+  assert.match(html,/data-race="kids" data-section="A" data-count="1"/);
+  assert.equal((await call('/tnite/volunteer',alum,{action:'save',self:'1',spouse:'1',kid:'1',idea_kid1:'Dance'})).status,303);
+  html=await body(await call('/tnite',alum));
+  row(html,'volunteers','A',5);
+  assert.match(html,/data-race="spouses" data-section="A" data-count="1"/);
+  assert.match(html,/data-race="kids" data-section="A" data-count="2"/);
+  const allowed=await body(await call('/tnite/volunteers',sectionLead));
+  assert.match(allowed,/Play tabla/);assert.match(allowed,/Lead the warm-up/);assert.match(allowed,/Dance/);
+  assert.doesNotMatch(await body(await call('/tnite/volunteers',otherLead)),/Play tabla|Lead the warm-up/);
+  assert.equal((await call(path,organizer,{action:'remove',member:'2'})).status,303);
+  row(await body(await call('/tnite',alum)),'volunteers','A',4);
+});
+
+test('the four category races rank independently by exact participation fraction',async()=>{
+  const {rankRace}=await import('../tnite.mjs');
+  const sample=[
+    {section:'A',attendance:{alumni:28,spouses:9,kids:9},outsideEligible:40,volunteers:{alumni:2,spouses:8,kids:1,outside:3}},
+    {section:'B',attendance:{alumni:19,spouses:8,kids:5},outsideEligible:20,volunteers:{alumni:1,spouses:1,kids:3,outside:1}},
+    {section:'C',attendance:{alumni:14,spouses:7,kids:0},outsideEligible:30,volunteers:{alumni:1,spouses:0,kids:0,outside:27}},
+    {section:'D',attendance:{alumni:19,spouses:6,kids:7},outsideEligible:52,volunteers:{alumni:2,spouses:0,kids:0,outside:0}}
+  ];
+  assert.deepEqual(['alumni','spouses','kids','outside'].map(k=>rankRace(sample,k)[0].section),['D','A','B','C']);
+  assert.equal(rankRace(sample,'alumni').find(r=>r.section==='A').rank,rankRace(sample,'alumni').find(r=>r.section==='C').rank);
+  assert.equal(rankRace(sample,'kids').at(-1).section,'C');
 });
