@@ -1,6 +1,7 @@
-import {escape as e, field} from './views.mjs';
+import {escape as e} from './views.mjs';
+import {literaryPendingEditor} from './lsd-pending-editor.mjs';
 import {literaryArchivePostAllowed} from './lsd-media-policy.mjs';
-import {checkMemoryLinks, memoryLinksField, parseLiteraryIds, readMemoryLinks} from './lsd-memory-links.mjs';
+import {checkMemoryLinks, memoryLinksField, readMemoryLinks} from './lsd-memory-links.mjs';
 
 const contribute='/lsd/contribute', review='/lsd/review';
 const coverSearch='/lsd/cover-search', coverScript='/lsd/cover-picker-js';
@@ -51,10 +52,6 @@ export function coverPicker(selected=null,{story=''}={}){
     </details>
     <p role="status" data-cover-status></p>
   </fieldset><script src="${coverScript}${story?'?story='+encodeURIComponent(story):''}" defer></script>`;
-}
-function photoMarkup(photo) {
-  return `<figure class="lsd-reviewed-cover"><img src="/media/post/${encodeURIComponent(photo.id)}?w=480" alt="${e(photo.caption||photo.title)}">
-    <figcaption>Suggested cover · ${e(photo.title)}</figcaption></figure>`;
 }
 const pickerSource=String.raw`(() => {
   const root=document.querySelector('[data-lsd-cover]');
@@ -133,7 +130,9 @@ const pickerSource=String.raw`(() => {
 
 const access=`EXISTS(SELECT 1 FROM literary_access WHERE id=1 AND
   (audience='members' OR (audience='reviewers' AND EXISTS(SELECT 1 FROM literary_reviewers WHERE member=?))))`;
-const reviewer='EXISTS(SELECT 1 FROM literary_reviewers WHERE member=?)';
+const reviewer=`EXISTS(SELECT 1 FROM members reviewer_account WHERE reviewer_account.id=? AND reviewer_account.suspended=0
+  AND (EXISTS(SELECT 1 FROM literary_reviewers WHERE member=reviewer_account.id) OR (reviewer_account.role='admin'
+    AND EXISTS(SELECT 1 FROM literary_access WHERE id=1 AND audience='members'))))`;
 const MAX_FORM_BYTES=300000; // percent encoding of up to 30k UTF-16 code units, plus fields
 async function readForm(req) {
   if(Number(req.headers.get('Content-Length'))>MAX_FORM_BYTES)return null;
@@ -160,7 +159,7 @@ function screen(kicker,title,summary,content) {
     </section></div>`;
 }
 function contributePage(entries,submitted) {
-  const status={pending:'In review',accepted:'Accepted',archived:'Closed'};
+  const status={pending:'In review',accepted:'Published',archived:'Closed'};
   return screen('The submissions desk','Contribute your writing','A campus memory, a reunion reflection, or a story you’ve never told the batch.',`
     ${submitted?'<p role="status"><strong>Piece sent to the editors.</strong> Nothing has been published.</p>':''}
     <form class="lsd-form" method="post" action="${contribute}">
@@ -174,18 +173,9 @@ function contributePage(entries,submitted) {
     </form>
     ${entries.length?`<h2>Your submissions</h2><ul class="lsd-submissions">${entries.map(s=>`<li><strong>${e(s.title)}</strong> <small>${e(status[s.state])}</small></li>`).join('')}</ul>`:''}`);
 }
-function reviewPage(entries,selected,reviewed,cover=null,links=[]) {
-  const controls=selected?`<a href="${review}">← Back to queue</a><h2>${e(selected.title)}</h2>
-    <p><strong>By ${e(selected.name)}</strong></p>${selected.deck?`<p>${e(selected.deck)}</p>`:''}
-    ${cover?photoMarkup(cover):''}
-    ${JSON.parse(selected.body).map(p=>`<p>${e(p)}</p>`).join('')}
-    ${links.length?`<h3>Suggested Memories</h3><ul>${links.map(link=>`<li><a href="/posts/${encodeURIComponent(link.post)}">${e(link.title)}</a></li>`).join('')}</ul>`:''}
-    <form class="lsd-form" method="post" action="${review}">${field('entry',selected.id)}
-      <button name="action" value="approve" type="submit">Approve for private preview</button>
-      <button name="action" value="archive" type="submit">Close without publishing</button>
-    </form>`:
-    (entries.length?`<ul class="lsd-submissions">${entries.map(s=>`<li><a href="${review}?entry=${encodeURIComponent(s.id)}">${e(s.title)}</a> <small>by ${e(s.name)}</small></li>`).join('')}</ul>`:'<p>No pieces are waiting.</p>');
-  return screen('For editors','Editorial queue','New pieces stay private until you approve them. Approval adds a piece to the private preview only.',`${reviewed?'<p role="status">Review saved.</p>':''}${controls}`);
+function reviewPage(entries,flash='') {
+  const queue=entries.length?`<ul class="lsd-submissions">${entries.map(s=>`<li><a href="${review}?entry=${encodeURIComponent(s.id)}">${e(s.title)}</a> <small>by ${e(s.name)}</small></li>`).join('')}</ul>`:'<p>No pieces are waiting.</p>';
+  return screen('For editors','Editorial queue','Review and edit submissions before publishing them to LSD.',`${flash?`<p role="status">${e(flash)}</p>`:''}${queue}`);
 }
 export async function literaryActions({path,post,req,me,db,one,all,sql,show,redirect,missing,invalid,editor,accessible}) {
   if(![contribute,review,coverSearch,coverScript].includes(path))return undefined;
@@ -205,17 +195,12 @@ export async function literaryActions({path,post,req,me,db,one,all,sql,show,redi
     const id=url.searchParams.get('entry');
     if(id!==null){
       if(!validId(id))return missing();
-      const selected=await one(`SELECT sub.id,sub.title,sub.deck,sub.body,r.name,sl.links AS memory_links FROM literary_submissions sub
-        JOIN roster r ON r.id=sub.author LEFT JOIN literary_submission_links sl ON sl.submission=sub.id WHERE sub.id=? AND sub.state='pending' AND ${reviewer}`,id,me);
-      if(!selected)return missing();
-      const cover=await one(`SELECT u.id,u.caption,${coverTitle} AS title ${coverJoin}
-        JOIN literary_submission_covers c ON c.photo=u.id AND c.submission=? WHERE ${coverAllowed} AND ${reviewer}`,id,me);
-      const links=await readMemoryLinks(all,parseLiteraryIds(selected.memory_links));
-      return show('Editorial queue',reviewPage([],selected,false,cover,links));
+      return literaryPendingEditor({entry:id,fields:url.searchParams,me,db,one,all,sql,show,redirect,missing,invalid});
     }
     const entries=await all(`SELECT sub.id,sub.title,r.name FROM literary_submissions sub JOIN roster r ON r.id=sub.author
       WHERE sub.state='pending' AND ${reviewer} ORDER BY sub.submitted,sub.id LIMIT 40`,me);
-    return show('Editorial queue',reviewPage(entries,null,url.searchParams.get('reviewed')==='1'));
+    const flash=url.searchParams.get('published')==='1'?'Story published.':url.searchParams.get('reviewed')==='1'?'Review saved.':'';
+    return show('Editorial queue',reviewPage(entries,flash));
   }
 
   if (!/^application\/x-www-form-urlencoded(?:;|$)/i.test(req.headers.get('Content-Type')||''))return invalid('Use the writing form on this site.');
@@ -250,35 +235,12 @@ export async function literaryActions({path,post,req,me,db,one,all,sql,show,redi
     return invalid('This piece wasn’t saved. The desk accepts up to eight pending pieces per writer.');
   }
 
-  const id=get('entry'), action=get('action'), now=Date.now();
-  if(!validId(id)||!['approve','archive'].includes(action))return invalid('Choose a pending piece and a review action.');
+  const entry=get('entry'), action=get('action');
+  if(!validId(entry)||!['approve','archive','save','publish'].includes(action))return invalid('Choose a pending piece and a review action.');
   if(action==='archive'){
     const closed=await one(`UPDATE literary_submissions SET state='archived',reviewer=?,reviewed=?
-      WHERE id=? AND state='pending' AND ${reviewer} RETURNING id`,me,now,id,me);
+      WHERE id=? AND state='pending' AND ${reviewer} RETURNING id`,me,Date.now(),entry,me);
     return closed?redirect(review+'?reviewed=1'):missing();
   }
-  const slug='writing-'+id;
-  const approved=await db.batch([
-    sql(`INSERT INTO literary_articles(slug, author, title, deck, category, body, photos, position, published)
-      SELECT ?, sub.author, sub.title, sub.deck, 'Contributed writing', sub.body,
-        COALESCE((SELECT json_array(u.id) ${coverJoin}
-          JOIN literary_submission_covers c ON c.photo=u.id AND c.submission=sub.id WHERE ${coverAllowed}), '[]'),
-        (SELECT COALESCE(MAX(position),0)+1 FROM literary_articles), 0
-      FROM literary_submissions sub WHERE sub.id=? AND sub.state='pending' AND ${reviewer}`,slug,id,me),
-    sql(`INSERT INTO literary_review_articles(slug)
-      SELECT a.slug FROM literary_articles a JOIN literary_submissions sub ON sub.id=?
-      WHERE a.slug=? AND a.published=0 AND sub.state='pending' AND ${reviewer}`,id,slug,me),
-    sql(`INSERT INTO literary_story_metadata(slug,links,cover)
-      SELECT story.slug,COALESCE((SELECT json_group_array(id) FROM (
-        SELECT mp.id FROM json_each(sl.links) entry JOIN posts mp ON mp.id=entry.value
-        LEFT JOIN memory_albums ma ON ma.post=mp.id WHERE ${approvedLinkVisible} ORDER BY CAST(entry.key AS INTEGER)
-      )), '[]'),json_extract(story.photos,'$[0]')
-      FROM literary_articles story JOIN literary_submissions sub ON sub.id=?
-      LEFT JOIN literary_submission_links sl ON sl.submission=sub.id
-      WHERE story.slug=? AND story.published=0 AND sub.state='pending' AND ${reviewer}`,id,slug,me),
-    sql(`UPDATE literary_submissions SET state='accepted',reviewer=?,reviewed=?,article_slug=?
-      WHERE id=? AND state='pending' AND ${reviewer}
-        AND EXISTS(SELECT 1 FROM literary_review_articles WHERE slug=?)`,me,now,slug,id,me,slug)
-  ]);
-  return (approved[3]?.meta?.changes ?? approved[3]?.changes ?? 0)>0?redirect(review+'?reviewed=1'):missing();
+  return literaryPendingEditor({entry,action,fields:form,me,db,one,all,sql,show,redirect,missing,invalid});
 }
