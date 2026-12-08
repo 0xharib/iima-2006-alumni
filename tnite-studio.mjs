@@ -47,10 +47,10 @@ const area=(key,label,value,max)=>`<label>${label}<textarea aria-label="${label}
 function select(key,label,rows,selected){
   return `<label>${label}<select name="${key}"><option value="">Choose later</option>${rows.map(([id,text])=>`<option value="${e(id)}" ${String(id)===selected?'selected':''}>${e(text)}</option>`).join('')}</select></label>`;
 }
-export function teaser(href='/tnite',review=false){
-  return `<section class="tn-studio-teaser"><div><p class="tn-label">IIMA ’06 · Four sections. One stage.${review?' · Organizers only':''}</p>
+export function teaser(href='/tnite'){
+  return `<section class="tn-studio-teaser"><div><p class="tn-label">IIMA ’06 · Four sections. One stage.</p>
     <h2>T-NITE WARS <em>ARE BACK.</em></h2><p>A, B, C and D. Same rivalry, twenty years later. This time, bring the family.</p>
-    <a class="tn-tease-btn" href="${e(href)}">${review?'Enter the private preview':'Enter T-NITE Wars'} <span aria-hidden="true">↓</span></a></div>
+    <a class="tn-tease-btn" href="${e(href)}">Enter T-NITE Wars <span aria-hidden="true">↓</span></a></div>
     <div class="tn-tease-flags" aria-hidden="true"><b>A</b><b>B</b><b>C</b><b>D</b></div></section>`;
 }
 export async function studio({req,u,one,all,me,show,redirect,renderDraft,reviewOnly=false}){

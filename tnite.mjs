@@ -51,21 +51,22 @@ function board(sections,key,kicker,title,empty){
     }).join('')}</ol></section>`;
 }
 function volunteer({own,attending,config,preview,family,selection,note,notice,previewFields,homePilot}){
+  const simulationUI=preview&&!homePilot;
   const active=attending&&own&&(preview||config.signup), picked=total(selection)>0;
   return `<section class="tn-volunteer" id="tn-volunteer"><div><p class="tn-label">02 / The call-up</p><h3>Get in on it.</h3>
   <p>${own?`Section ${own} is your corner. Bring yourself, bring the family. No act idea needed.`:'Bring yourself, bring the family. No act idea needed.'}</p>
   <p>${active?'Every volunteer counts for their section as soon as they sign up. Your section lead can help you find a role.':!attending?'Volunteer sign-ups are for confirmed reunion attendees.':!own?'A section must be assigned before you can sign up.':'Sign-ups aren’t open yet.'}</p>
   ${notice?`<p role="status" class="tn-notice">${e(notice)} <a href="#tn-standings">See the updated board ↑</a></p>`:''}</div>
-  ${active?`<form class="tn-signup" action="${preview?(homePilot?'/tnite':'/tnite/preview'):'/tnite/volunteer'}#tn-volunteer" method="${preview?'get':'post'}">
-    ${preview?(previewFields||'')+field('try','1'):''}
+  ${active?`<form class="tn-signup" action="${simulationUI?'/tnite/preview':'/tnite/volunteer'}#tn-volunteer" method="${simulationUI?'get':'post'}">
+    ${simulationUI?(previewFields||'')+field('try','1'):homePilot?field('section',own):''}
     <fieldset><legend>Who’s in?</legend><div class="tn-picks"><label><input type="checkbox" name="self" value="1" ${selection.alumni?'checked':''}> Me <small>Alum</small></label>
     ${family.spouses?`<label><input type="checkbox" name="spouse" value="1" ${selection.spouses?'checked':''}> My spouse</label>`:''}
     ${family.kids?`<label>Kids <select name="kids" aria-label="Number of kids volunteering">${Array.from({length:family.kids+1},(_,i)=>`<option value="${i}" ${selection.kids===i?'selected':''}>${i}</option>`).join('')}</select></label>`:''}</div></fieldset>
-    ${preview?'<p class="tn-form-note">Try it here without signing anyone up. Family options in this preview are examples.</p>':
+    ${simulationUI?'<p class="tn-form-note">Try it here without signing anyone up. Family options in this preview are examples.</p>':
     `<label class="tn-note">Anything you’d like to do? <small>Optional · shared with your section lead and organizers</small><textarea name="note" rows="2" maxlength="300" placeholder="Sing, dance, help backstage…">${e(note||'')}</textarea></label>
     <p class="tn-form-note">Only counts appear on the leaderboard. Family options come from <a href="/reunion#reunion-details">your reunion details</a>.</p>`}
-    <div class="tn-form-actions"><button class="tn-join" name="action" value="save">${preview?'Try sign-up':picked?'Update our sign-up':'Count us in'}</button>
-    ${picked?`<button class="tn-remove" name="action" value="clear">${preview?'Reset example':'Withdraw our sign-up'}</button>`:''}</div>
+    <div class="tn-form-actions"><button class="tn-join" name="action" value="save">${simulationUI?'Try sign-up':picked?'Update our sign-up':'Count us in'}</button>
+    ${picked?`<button class="tn-remove" name="action" value="clear">${simulationUI?'Reset example':'Withdraw our sign-up'}</button>`:''}</div>
   </form>`:''}</section>`;
 }
 export function invitation(sections,own,attending,standalone,config,preview=false,formState={}) {

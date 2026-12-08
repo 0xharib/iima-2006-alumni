@@ -94,13 +94,17 @@ test('organizer pilot advertises on their homepage only, finds eligible archive 
   for(const cookie of reviewers){
     const home=await call('/',cookie);
     assert.match(home.headers.get('cache-control'),/private.*no-store/);
-    assert.match(await body(home),/Enter the private preview/);
+    const homepage=await body(home);
+    assert.ok(homepage.indexOf('campus-hero')<homepage.indexOf('tn-studio-teaser'));
+    assert.ok(homepage.indexOf('tn-studio-teaser')<homepage.indexOf('home-classmates'));
+    assert.match(homepage,/Enter T-NITE Wars/);
+    assert.doesNotMatch(homepage,/private preview|organizers only/i);
     const event=await call('/tnite',cookie),html=await body(event);
-    assert.equal(event.status,200);assert.match(html,/Private test · organizers only/);
+    assert.equal(event.status,200);assert.doesNotMatch(html,/private preview|private test|organizers only|Try sign-up/i);
     assert.match(html,/\/media\/portrait\/3\?w=256/);assert.match(html,/Co-lead/);
     assert.match(html,/\/media\/post\/newTnite\?w=768/);assert.match(html,/\/media\/post\/oldTnite\?w=480/);
     assert.doesNotMatch(html,/noTnite|otherPhoto/);
-    assert.match(html,/action="\/tnite#tn-volunteer"/);
+    assert.match(html,/action="\/tnite\/volunteer#tn-volunteer" method="post"/);assert.match(html,/Count us in/);
   }
   for(const cookie of [guest,ordinaryAdmin]){
     assert.doesNotMatch(await body(await call('/',cookie)),/Enter the private preview|T-NITE WARS/);
@@ -109,7 +113,13 @@ test('organizer pilot advertises on their homepage only, finds eligible archive 
   assert.equal((await call('/tnite')).headers.get('location'),'/signin?next=%2Ftnite');
   const demo=await body(await call('/tnite?try=1&section=B&self=1&spouse=1&kids=2&action=save',reviewers[0]));
   row(demo,'volunteers','B',4);
-  assert.equal((await call('/tnite/volunteer',reviewers[0],{action:'save',self:'1'})).status,404);
+  const posted=await call('/tnite/volunteer',reviewers[0],{action:'save',section:'B',self:'1',note:'Do not include me in the URL'});
+  assert.equal(posted.status,303);
+  const after=posted.headers.get('location');
+  assert.doesNotMatch(after,/note|include/i);
+  const saved=await body(await call(after,reviewers[0]));
+  row(saved,'volunteers','B',1);assert.match(saved,/You’re on the board for Section B/);
+  assert.equal((await call('/tnite/volunteer',guest,{action:'save',section:'B',self:'1'})).status,404);
   assert.equal(sqlite.prepare('SELECT count(*) AS n FROM tnite_volunteers').get().n,0);
   assert.equal((await call('/tnite/studio',reviewers[0],{revision:'3',action:'publish',reviewed:'1'})).status,403);
   assert.equal(sqlite.prepare('SELECT live FROM tnite_state').get().live,null);
