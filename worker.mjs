@@ -213,9 +213,12 @@ async function route(req, env, record, setViewer, ctx) {
   // Page chrome (header avatar and unread count) is loaded only when an HTML page is rendered for a
   // signed-in GET. JSON panels, fragments and action endpoints never pay for it.
   const shareFor=async target=>{
-    // Safe marketing text for the issue landing only. Never use member data,
-    // story titles or private routes in metadata available before sign-in.
-    if(env.PREVIEW_LABEL||String(target||'').split(/[?#]/,1)[0]!=='/lsd')return undefined;
+    // Share only fixed, approved landing-page copy, not any member or pilot data.
+    if(env.PREVIEW_LABEL)return undefined;
+    const landing=String(target||'').split(/[?#]/,1)[0];
+    if(landing==='/tnite')return {title:'T-NITE Wars',description:'Four sections. One stage. Twenty years later, the rivalry is back.',
+      url:'https://iima-class-of-2006.in/tnite'};
+    if(landing!=='/lsd')return undefined;
     const open=await one(`SELECT 1 WHERE EXISTS(SELECT 1 FROM literary_access WHERE id=1 AND audience='members')
       AND EXISTS(SELECT 1 FROM literary_articles WHERE published=1)`);
     return open?{title:'Literary Symposium Desk',description:'Stories from campus, told twenty years later.',
