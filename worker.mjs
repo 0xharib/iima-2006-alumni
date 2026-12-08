@@ -853,16 +853,21 @@ async function route(req, env, record, setViewer, ctx) {
     });
     return show('T-NITE volunteer roster',page.tniteVolunteers(entries));
   }
+  // Preview entries keep published=0, so older releases cannot expose them after a rollback.
+  const literaryVisible=`EXISTS(SELECT 1 FROM literary_access s WHERE s.id=1
+    AND ((s.audience='members' AND a.published=1) OR (s.audience='reviewers'
+      AND EXISTS(SELECT 1 FROM literary_reviewers WHERE member=?)
+      AND EXISTS(SELECT 1 FROM literary_review_articles ra WHERE ra.slug=a.slug))))`;
   const literaryPath=path.match(/^\/lsd(?:\/([a-z0-9-]{1,90}))?$/);
   if(literaryPath){
     if(post)return missing();
     const slug=literaryPath[1];
-    const base=`FROM literary_articles a JOIN roster r ON r.id=a.author ${seedJoin} WHERE a.published=1`;
-    const entries=await all(`SELECT a.slug,a.author,a.title,a.deck,a.category,r.name,r.nickname,${portrait} AS portrait ${base} ORDER BY a.position,a.slug`,+pilot);
+    const base=`FROM literary_articles a JOIN roster r ON r.id=a.author ${seedJoin} WHERE ${literaryVisible}`;
+    const entries=await all(`SELECT a.slug,a.author,a.title,a.deck,a.category,r.name,r.nickname,${portrait} AS portrait ${base} ORDER BY a.position,a.slug`,+pilot,me);
     if(!slug)return entries.length?renderPage('Literary Symposium Desk',literaryDesk(entries),member,{home:true,active:'/'}):missing();
     const summary=entries.find(a=>a.slug===slug);
     if(!summary)return missing();
-    const copy=await one('SELECT body,photos FROM literary_articles WHERE slug=? AND published=1',slug);
+    const copy=await one(`SELECT body,photos FROM literary_articles a WHERE a.slug=? AND ${literaryVisible}`,slug,me);
     if(!copy)return missing();
     const photos=await all(`SELECT u.id,u.caption,p.id AS post,coalesce(a.title,'Campus memories') AS title
       FROM json_each(?) j JOIN active_uploads u ON u.id=j.value JOIN posts p ON p.id=u.post
@@ -872,7 +877,7 @@ async function route(req, env, record, setViewer, ctx) {
     return renderPage(summary.title,literaryArticle({...summary,...copy},photos,next!==summary?next:null),member,{home:true,active:'/'});
   }
   if (path==='/') {
-    const [{rows,next},meet,unlock,fresh,hasLiterary] = await Promise.all([feed(9),meetSummary(),whatsappCompletion(),freshProfiles(),one("SELECT 1 AS ready FROM literary_articles WHERE published=1 LIMIT 1")]);
+    const [{rows,next},meet,unlock,fresh,hasLiterary] = await Promise.all([feed(9),meetSummary(),whatsappCompletion(),freshProfiles(),one(`SELECT 1 AS ready FROM literary_articles a WHERE ${literaryVisible} LIMIT 1`,me)]);
     const tnHome=tnEnabled||tnState?.can_review?teaser():'';
     return renderPage('Kal • Aaj • Aur Kal',page.home(rows,next,id(),me,meet,unlock,fresh,await faceNudge(env,me),!!await one("SELECT id FROM roster WHERE lower(trim(name))='sachin kumar suman'"),tnHome,hasLiterary?literaryTeaser():''),member,{home:true,active:'/'});
   }
@@ -1037,7 +1042,7 @@ async function route(req, env, record, setViewer, ctx) {
         FROM profile_fields WHERE member=? AND field IN ('thenPhotoObject','nowPhotoObject') AND value<>''`,key,key),
       meetSummary(key),
       yearbookEntry(db,key,me,admin),
-      all("SELECT slug,title FROM literary_articles WHERE author=? AND published=1 ORDER BY position,slug",key)
+      all(`SELECT slug,title FROM literary_articles a WHERE a.author=? AND ${literaryVisible} ORDER BY position,slug`,key,me)
     ]);
     const imported = parse(seed?.source_data);
     const details = {dorm:row.dorm,nickname:row.nickname,life:'',city:'',company:'',country:'',section:section?.section,education:'',professionalFocus:'',researchHighlight:''};
