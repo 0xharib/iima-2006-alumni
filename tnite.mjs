@@ -107,12 +107,17 @@ function board(sections,key,kicker,title,empty){
   const max=total(order[0][key])||1, sum=order.reduce((n,s)=>n+total(s[key]),0);
   const participation=key==='volunteers';
   const supporters=participation?order.reduce((n,s)=>n+(s.volunteers.outside||0),0):0;
+  const mixes=categories.map(([kind,label])=>[kind,label,order.reduce((n,s)=>n+s.attendance[kind],0)]);
+  const legend=`<ul class="tn-attendance-legend" aria-label="Attendee mix">${mixes.map(([kind,label,n])=>`<li><i class="tn-segment-${kind}" aria-hidden="true"></i>${label} <b>${n}</b></li>`).join('')}</ul>`;
   return `<section class="tn-board tn-main-board"><p class="tn-label">${kicker}</p><div class="tn-board-top"><h3>${title}</h3><strong>${sum}</strong></div>
-    ${participation?`<p class="tn-board-summary">${sum-supporters} in person · ${supporters} backing from outside</p>`:''}
+    ${participation?`<p class="tn-board-summary">${sum-supporters} in person · ${supporters} backing from outside</p>`:legend}
     <ol>${order.map(s=>{const row=s[key],count=total(row),first=order.findIndex(x=>total(x[key])===count);
+      const mix=categories.map(([kind,label])=>`${row[kind]} ${row[kind]===1?{alumni:'alum',spouses:'spouse',kids:'kid'}[kind]:label.toLowerCase()}`).join(', ');
+      const segments=participation?`<span class="tn-segment-alumni" style="width:${(count/max*100).toFixed(3)}%"></span>`:
+        categories.filter(([kind])=>row[kind]>0).map(([kind])=>`<span class="tn-segment-${kind}" style="width:${(row[kind]/max*100).toFixed(3)}%"></span>`).join('');
       return `<li data-board="${key}" data-section="${s.section}" data-total="${count}">
       <div class="tn-row"><span class="tn-rank">${count?'#'+(first+1):'·'}</span><span class="tn-letter flag-${s.section}">${s.section}</span><b>Section ${s.section}</b><strong>${count}</strong></div>
-      <div class="tn-track" aria-hidden="true"><span class="tn-segment-${participation?'alumni':'outside'}" style="width:${(count/max*100).toFixed(3)}%"></span></div></li>`;
+      <div class="tn-track${participation?'':' tn-attendance-track'}" ${participation?'aria-hidden="true"':`role="img" aria-label="${mix}" title="${mix}"`}>${segments}</div></li>`;
     }).join('')}</ol><p class="tn-board-banter">${e(leaderboardBanter(sections,key))}</p></section>`;
 }
 const races=[
