@@ -5,13 +5,17 @@ import {fixture,body} from './fixture.mjs';
 test('LSD home entry, hub, manuscripts, authors and archive honor existing visibility',async()=>{
   const {sqlite,call,session}=fixture();
   const user=await session(1,'c0ffee');
+  const author=await session(2,'beaded');
+  sqlite.exec("INSERT INTO roster VALUES(3,'Another Admin','',''); INSERT INTO members(id,role,invited) VALUES(3,'admin',1); INSERT INTO literary_reviewers VALUES(1);");
+  const otherAdmin=await session(3,'faded');
   assert.doesNotMatch(await body(await call('/',user)),/Read the journal/);
   assert.equal((await call('/lsd',user)).status,404);
   const add=sqlite.prepare('INSERT INTO literary_articles VALUES(?,?,?,?,?,?,?,?,?)');
-  add.run('first',2,'Old Buildings & New Stories','Time on campus','Reunion essay',JSON.stringify(['Here is the opening.','Line one.\nLine two.','<script>not markup</script>']),JSON.stringify(['old-campus','hidden-photo','deleted-photo','bad-topic-photo']),1,1);
-  add.run('second',1,'Team stories','A memory','Campus life',JSON.stringify(['Text two.']),JSON.stringify([]),2,1);
+  add.run('first',2,'Old Buildings & New Stories','Time on campus','Reunion essay',JSON.stringify(['Here is the opening.','Line one.\nLine two.','<script>not markup</script>']),JSON.stringify(['old-campus','hidden-photo','deleted-photo','bad-topic-photo']),1,0);
+  add.run('second',1,'Team stories','A memory','Campus life',JSON.stringify(['Text two.']),JSON.stringify([]),2,0);
   add.run('draft',2,'Unlisted issue','','Unpublished',JSON.stringify(['Private.']),JSON.stringify([]),3,0);
   sqlite.exec(`
+    INSERT INTO literary_review_articles VALUES('first'),('second');
     INSERT INTO posts(id,author,body,created,hidden) VALUES('p1',2,'Archive',0,0),('p2',2,'Hidden',0,1),('p3',2,'Deleted',0,0),('p4',2,'Topic',0,0);
     INSERT INTO topics(id,title,kind,hidden) VALUES('hidden-topic','Hidden topic','Event',1);
     UPDATE posts SET topic='hidden-topic' WHERE id='p4';
@@ -45,4 +49,18 @@ test('LSD home entry, hub, manuscripts, authors and archive honor existing visib
   assert.equal((await call('/lsd/draft',user)).status,404);
   assert.equal((await call('/lsd/absent',user)).status,404);
   assert.equal((await call('/lsd/first',user,{x:'y'})).status,404);
+  for(const blocked of [author,otherAdmin]){
+    assert.doesNotMatch(await body(await call('/',blocked)),/Read the journal/);
+    assert.equal((await call('/lsd',blocked)).status,404);
+    assert.equal((await call('/lsd/first',blocked)).status,404);
+    assert.doesNotMatch(await body(await call('/people/2',blocked)),/href="\/lsd\/first"/);
+  }
+  sqlite.exec("INSERT INTO literary_reviewers VALUES(2)");
+  assert.match(await body(await call('/lsd/first',author)),/Here is the opening/);
+  sqlite.exec("UPDATE literary_access SET audience='members' WHERE id=1");
+  assert.equal((await call('/lsd/first',otherAdmin)).status,404);
+  sqlite.exec("UPDATE literary_articles SET published=1 WHERE slug='first'");
+  assert.match(await body(await call('/lsd/first',otherAdmin)),/Here is the opening/);
+  assert.equal((await call('/lsd/draft',otherAdmin)).status,404);
+
 });
