@@ -748,26 +748,20 @@ async function route(req, env, record, setViewer, ctx) {
     const attending=draft&&!homePilot?asAttendee:!!record;
     const family=draft&&!homePilot?demoFamily:record?volunteerFamily(record):{alumni:0,spouses:0,kids:0};
     let selection=boundedVolunteer({alumni:record?.signed_self,spouse:record?.signed_spouse,kids:record?.signed_kids,ideas:record?.ideas},family),notice='';
-    if(draft&&attending&&section&&u.searchParams.has('try')){
-      if(u.searchParams.get('action')==='clear')notice=homePilot?'Your sign-up was withdrawn.':'Preview reset. No sign-up was saved.';
+    if(draft&&!homePilot&&attending&&section&&u.searchParams.has('try')){
+      if(u.searchParams.get('action')==='clear')notice='Preview reset. No sign-up was saved.';
       else{
         const picked=volunteerChoice(u.searchParams,family);
         if(picked && picked.alumni+picked.spouses+picked.kids){
           selection=picked;
           const team=stats.find(s=>s.section===section),row=team.volunteers;
-          if(homePilot&&!demo){
-            const manual=record?.organizer?{idea:record.organizer_idea,people:record.organizer_people}:null;
-            const lead=leaders.some(p=>p.id===me);
-            const prior=mergeVolunteer({alumni:record?.signed_self,spouse:record?.signed_spouse,kids:record?.signed_kids,ideas:record?.ideas},manual,family,lead);
-            const next=mergeVolunteer({alumni:picked.alumni,spouse:picked.spouses,kids:picked.kids,ideas:JSON.stringify(picked.ideas)},manual,family,lead);
-            for(const k of ['alumni','spouses','kids'])row[k]+=next[k]-prior[k];
-          }else {row.alumni+=picked.alumni;row.spouses+=picked.spouses;row.kids+=picked.kids;}
-          notice=homePilot?'You’re on the board for Section '+section+'.':'Example added to Section '+section+'. The preview count changed; no sign-up was saved.';
+          row.alumni+=picked.alumni;row.spouses+=picked.spouses;row.kids+=picked.kids;
+          notice='Example added to Section '+section+'. The preview count changed; no sign-up was saved.';
         }else notice='Choose at least one person to try the sign-up.';
       }
     }
-    if(!draft&&attending&&u.searchParams.get('volunteer')==='saved'&&selection.alumni+selection.spouses+selection.kids)notice='You’re on the board for Section '+section+'.';
-    if(!draft&&attending&&u.searchParams.get('volunteer')==='cleared'&&!(selection.alumni+selection.spouses+selection.kids))notice='Your sign-up was withdrawn.';
+    if((!draft||homePilot)&&attending&&u.searchParams.get('volunteer')==='saved'&&selection.alumni+selection.spouses+selection.kids)notice='You’re on the board for Section '+section+'.';
+    if((!draft||homePilot)&&attending&&u.searchParams.get('volunteer')==='cleared'&&!(selection.alumni+selection.spouses+selection.kids))notice='Your sign-up was withdrawn.';
     const supportAllowed=!attending&&!!section&&(draft&&!homePilot||!!outside);
     let supporting=supportAllowed&&!!outside?.supporting;
     const supportAction=u.searchParams.get('support');
@@ -830,38 +824,31 @@ async function route(req, env, record, setViewer, ctx) {
     return result?redirect('/tnite?support=saved#tn-volunteer'):new Response('The reunion RSVP or signup status changed. Reload T-NITE and try again.',{status:409});
   }
   if(path==='/tnite/volunteer'){
-    if(!post)return missing();
-    if(tnState.review_only&&tnState.can_review){
-      const f=await data(),action=f.get('action');
-      const [section,record]=await Promise.all([ownSection(),volunteerRecord()]);
-      if(!section||!record)return new Response('Only confirmed attendees with a section can sign up.',{status:403});
-      const params=new URLSearchParams({try:'1',section,action});
-      if(action==='save'){
-        const choice=volunteerChoice(f,volunteerFamily(record));
-        if(!choice||!(choice.alumni+choice.spouses+choice.kids)||String(f.get('note')??'').trim().length>300)return invalid('Choose at least one attending family member and use at most 300 characters for the optional note.');
-        if(choice.alumni)params.set('self','1');
-        if(choice.spouses)params.set('spouse','1');
-        for(const i of choice.childSlots)params.append('kid',i);
-      }else if(action!=='clear')return invalid('Choose a sign-up action.');
-      return redirect('/tnite?'+params+'#tn-volunteer');
-    }
-    if(!live)return missing();
+    const pilotSignup=!!(tnState?.review_only&&tnState.can_review);
+    if(!post||(!live&&!pilotSignup))return missing();
     const f=await data(),action=f.get('action'),record=await volunteerRecord();
     if(!record||!await ownSection())return new Response('Only confirmed attendees with a section can sign up.',{status:403});
+    // Check the same audience at write time. The separate Studio preview still never writes.
+    const audience=pilotSignup?'EXISTS(SELECT 1 FROM tnite_reviewers r JOIN tnite_editors e ON e.member=r.member WHERE r.member=?)':
+      'NOT EXISTS(SELECT 1 FROM tnite_reviewers)';
+    const audienceArgs=pilotSignup?[me]:[];
+    const edition=pilotSignup?'id=1':'id=1 AND live IS NOT NULL';
     if(action==='clear'){
-      await one('DELETE FROM tnite_volunteers WHERE member=? RETURNING member',me);
-      return redirect('/tnite?volunteer=cleared#tn-volunteer');
+      const result=await one(`DELETE FROM tnite_volunteers WHERE member=? AND ${audience}
+        AND EXISTS(SELECT 1 FROM tnite_state WHERE ${edition}) RETURNING member`,me,...audienceArgs);
+      return result||record.signed_self==null?redirect('/tnite?volunteer=cleared#tn-volunteer'):
+        new Response('The signup or access changed. Please reload T-NITE.',{status:409});
     }
-    if(!live.signup)return new Response('Sign-ups aren’t open.',{status:403});
+    if(!pilotSignup&&!live.signup)return new Response('Sign-ups aren’t open.',{status:403});
     const choice=volunteerChoice(f,volunteerFamily(record)),note=String(f.get('note')??'').trim();
     if(action!=='save'||!choice||!(choice.alumni+choice.spouses+choice.kids)||note.length>300)return invalid('Choose at least one attending family member and use at most 300 characters for the optional note.');
     const result=await one(`INSERT INTO tnite_volunteers(member,alumni,spouse,kids,note,updated,ideas)
       SELECT ?,?,?,?,?,?,? WHERE EXISTS(
         SELECT 1 FROM reunion_tracker t JOIN roster_sections rs ON rs.member=t.member
         LEFT JOIN reunion_logistics l ON l.member=t.member WHERE t.member=? AND t.status='attending' AND rs.section IN ('A','B','C','D') AND l.details IS ? AND t.spouse IS ? AND t.children IS ?
-      ) AND EXISTS(SELECT 1 FROM tnite_state WHERE live IS NOT NULL AND json_extract(live,'$.signup')=1)
+      ) AND ${audience} AND EXISTS(SELECT 1 FROM tnite_state WHERE ${edition} ${pilotSignup?'':"AND json_extract(live,'$.signup')=1"})
       ON CONFLICT(member) DO UPDATE SET alumni=excluded.alumni,spouse=excluded.spouse,kids=excluded.kids,note=excluded.note,updated=excluded.updated,ideas=excluded.ideas RETURNING member`,
-      me,choice.alumni,choice.spouses,choice.kids,note,now(),JSON.stringify(choice.ideas),me,record.details,record.spouse,record.children);
+      me,choice.alumni,choice.spouses,choice.kids,note,now(),JSON.stringify(choice.ideas),me,record.details,record.spouse,record.children,...audienceArgs);
     return result?redirect('/tnite?volunteer=saved#tn-volunteer'):new Response('The reunion details or sign-up status changed. Please reload T-NITE.',{status:409});
   }
   if(path==='/tnite/organizer'){

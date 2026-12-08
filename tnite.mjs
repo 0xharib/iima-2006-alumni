@@ -174,33 +174,39 @@ function volunteer({own,attending,config,preview,family,selection,note,notice,pr
   const simulationUI=preview&&!homePilot;
   const active=attending&&own&&(preview||config.signup), picked=total(selection)>0;
   const outside=!attending&&own&&supportAllowed&&(preview||config.signup||supporting);
+  const saved=picked&&!simulationUI;
+  const people=[
+    ['self','Me','self','1',selection.alumni],
+    ...(family.spouses?[['spouse',names.spouse||'My spouse','spouse','1',selection.spouses]]:[]),
+    ...Array.from({length:family.kids},(_,i)=>['kid'+i,names.children?.[i]||(i===0?'My child':i===1?'My other child':'Another child'),'kid',i,selection.childSlots?.includes(i)])
+  ];
+  const summary=saved?`<div class="tn-saved-signup ${active?'':'tn-signup'}">
+    <h4>Your signup is saved</h4><ul>${people.filter(p=>p[4]).map(([key,label])=>`<li><strong>${e(label)}</strong>${selection.ideas?.[key]?` <span>${e(selection.ideas[key])}</span>`:''}</li>`).join('')}</ul>
+    ${note?`<p><strong>Note for your section lead</strong><br><span>${e(note)}</span></p>`:''}
+  </div>`:'';
   return `<section class="tn-volunteer" id="tn-volunteer"><div><p class="tn-label">03 / The call-up</p><h3>Get in on it.</h3>
   <p>${outside?`Can’t make Jaipur? Section ${own} could still use your moral support.`:own?`Section ${own} is your corner. Bring yourself, bring the family. No act idea needed.`:'Bring yourself, bring the family. No act idea needed.'}</p>
   <p>${active?'Every volunteer counts for their section as soon as they sign up. Your section lead can help you find a role.':outside?'No flight, no rehearsals, just one show of moral support for your section.':!attending?'Outside support isn’t open for this account yet.':!own?'A section must be assigned before you can sign up.':'Sign-ups aren’t open yet.'}</p>
   ${notice?`<p role="status" class="tn-notice">${e(notice)} <a href="#tn-standings">See the updated board ↑</a></p>`:''}</div>
-  ${active?`<form class="tn-signup" action="${simulationUI?'/tnite/preview':'/tnite/volunteer'}#tn-volunteer" method="${simulationUI?'get':'post'}">
-    ${simulationUI?(previewFields||'')+field('try','1'):homePilot?field('section',own):''}
+  ${active?`<div class="tn-signup">${summary}${saved?'<details class="tn-edit-signup"><summary>Edit signup</summary>':''}<form action="${simulationUI?'/tnite/preview':'/tnite/volunteer'}#tn-volunteer" method="${simulationUI?'get':'post'}">
+    ${simulationUI?(previewFields||'')+field('try','1'):''}
     <fieldset><legend>Who’s in?</legend><div class="tn-picks">
-    ${[
-      ['self','Me','self','1',selection.alumni],
-      ...(family.spouses?[['spouse',names.spouse||'My spouse','spouse','1',selection.spouses]]:[]),
-      ...Array.from({length:family.kids},(_,i)=>['kid'+i,names.children?.[i]||(i===0?'My child':i===1?'My other child':'Another child'),'kid',i,selection.childSlots?.includes(i)])
-    ].map(([k,label,fieldName,value,checked])=>`<div class="tn-vol-option">
+    ${people.map(([k,label,fieldName,value,checked])=>`<div class="tn-vol-option">
       <input id="tn-pick-${k}" type="checkbox" name="${fieldName}" value="${value}" ${checked?'checked':''}>
       <label for="tn-pick-${k}">${e(label)}</label>${simulationUI?'':`<label class="tn-talent" for="tn-talent-${k}">Idea or talent <small>optional</small><input id="tn-talent-${k}" name="idea_${k}" maxlength="180" value="${e(selection.ideas?.[k]||'')}" placeholder="Dance, a dorm story, backstage help…"></label>`}
     </div>`).join('')}</div></fieldset>
     ${simulationUI?'<p class="tn-form-note">Try it here without signing anyone up. Family options in this preview are examples.</p>':
-    `<details class="tn-extra-note" ${note?'open':''}><summary>Add a note for your section lead <small>(optional)</small></summary>
+    `<details class="tn-extra-note" ${note?'open':''}><summary>${note?'Edit your note for your section lead':'Add a note for your section lead'} <small>(optional)</small></summary>
     <label class="tn-note" for="tn-family-note">Anything else?<textarea id="tn-family-note" name="note" rows="2" maxlength="300" placeholder="Anything your section lead should know?">${e(note||'')}</textarea></label></details>`}
     <div class="tn-form-actions"><button class="tn-join" name="action" value="save">${simulationUI?'Try sign-up':picked?'Update our sign-up':'Count us in'}</button>
     ${picked?`<button class="tn-remove" name="action" value="clear">${simulationUI?'Reset example':'Withdraw our sign-up'}</button>`:''}</div>
     ${simulationUI?'':'<p class="tn-form-note">Other attendees see counts only. Your section leaders and T-NITE admins can see signup details. <a href="/reunion#reunion-details">Edit your family details</a>.</p>'}
-  </form>`:outside?`<form class="tn-signup tn-support-form" action="${simulationUI?'/tnite/preview':'/tnite/support'}#tn-volunteer" method="${simulationUI?'get':'post'}">
+  </form>${saved?'</details>':''}</div>`:outside?`<form class="tn-signup tn-support-form" action="${simulationUI?'/tnite/preview':'/tnite/support'}#tn-volunteer" method="${simulationUI?'get':'post'}">
     ${simulationUI?previewFields:''}
     <p class="tn-label">From the outside benches</p><h3>Supporting my Govt from Outside</h3>
     <p>${supporting?`You’re backing Section ${e(own)} from outside.`:'Back your section without taking a spot on the Jaipur roster.'}</p>
     ${supporting?'<button class="tn-remove" name="support" value="remove">Withdraw my support</button>':`<button class="tn-join" name="support" value="add">${simulationUI?'Try outside support':'Count me in from outside'}</button>`}
-  </form>`:''}</section>`;
+  </form>`:summary}</section>`;
 }
 function namePicker(id,label,options,households=null){
   return `<fieldset class="tn-name-picker" data-tn-pick><legend>${e(label)}</legend>
