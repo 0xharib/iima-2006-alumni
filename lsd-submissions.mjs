@@ -1,5 +1,6 @@
 import {escape as e, field} from './views.mjs';
 import {literaryArchivePostAllowed} from './lsd-media-policy.mjs';
+import {checkMemoryLinks, memoryLinksField, parseLiteraryIds, readMemoryLinks} from './lsd-memory-links.mjs';
 
 const contribute='/lsd/contribute', review='/lsd/review';
 const coverSearch='/lsd/cover-search', coverScript='/lsd/cover-picker-js';
@@ -7,8 +8,14 @@ const coverJoin=`FROM active_uploads u JOIN posts p ON p.id=u.post LEFT JOIN mem
 const coverAllowed=`u.type IN ('image/jpeg','image/png','image/webp')
   AND ${literaryArchivePostAllowed('p','a')}
   AND (a.post IS NULL OR EXISTS(SELECT 1 FROM json_each(a.photo_order) entry WHERE entry.value=u.id))`;
-const allowedCover=`SELECT u.id ${coverJoin} WHERE ${coverAllowed} AND u.id=?`;
+export const allowedCover=`SELECT u.id ${coverJoin} WHERE ${coverAllowed} AND u.id=?`;
+const approvedLinkJoin=`FROM json_each(?) entry JOIN posts mp ON mp.id=entry.value LEFT JOIN memory_albums ma ON ma.post=mp.id`;
+const approvedLinkVisible=literaryArchivePostAllowed('mp','ma');
 const coverTitle=`COALESCE(a.title,nullif(substr(trim(p.body),1,80),''),'Campus memories')`;
+export async function findLiteraryCover(one,id) {
+  if(typeof id!=='string'||!validCover(id))return null;
+  return one(`SELECT u.id,u.caption,${coverTitle} AS title ${coverJoin} WHERE ${coverAllowed} AND u.id=?`,id);
+}
 const coverPageSize=16;
 const validCover=id=>/^[a-z0-9_-]{1,128}$/i.test(id);
 const noStore={'Cache-Control':'private, no-store'};
@@ -25,14 +32,14 @@ async function searchCovers(all,url,me) {
     LIMIT ? OFFSET ?`,me,JSON.stringify(tokens),coverPageSize+1,page*coverPageSize);
   return Response.json({photos:rows.slice(0,coverPageSize),hasMore:page<9&&rows.length>coverPageSize}, {headers:noStore});
 }
-function coverPicker(){
+export function coverPicker(selected=null){
   return `<fieldset class="lsd-cover-picker" data-lsd-cover hidden>
     <legend>Cover image <span>(optional)</span></legend>
     <p>Choose a photo already in the batch Memories archive.</p>
-    <input type="hidden" name="cover" value="">
+    <input type="hidden" name="cover" value="${e(selected?.id||'')}">
     <div class="lsd-cover-tools"><label>Find an album or photo<input type="search" maxlength="80" placeholder="e.g. T-Nite or Placecom" data-cover-query></label>
       <button type="button" data-cover-search>Search</button></div>
-    <div class="lsd-cover-selected" data-cover-selected hidden><span data-cover-preview></span><button type="button" data-cover-clear>Remove cover</button></div>
+    <div class="lsd-cover-selected" data-cover-selected${selected?'':' hidden'}><span data-cover-preview>${selected?`<img src="/media/post/${encodeURIComponent(selected.id)}?w=256" alt=""><strong>${e(selected.title)}</strong>`:''}</span><button type="button" data-cover-clear>Remove cover</button></div>
     <p role="status" data-cover-status></p>
     <ul class="lsd-cover-results" data-cover-results aria-label="Matching archive photos"></ul>
     <button type="button" data-cover-more hidden>More photos</button>
@@ -98,7 +105,6 @@ const pickerSource=String.raw`(() => {
       if(seq===request)more.disabled=false;
     }
   };
-  field.value='';
   root.hidden=false;
   button.addEventListener('click',()=>search(false));
   query.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();search(false);}});
@@ -112,7 +118,7 @@ const pickerSource=String.raw`(() => {
 const access=`EXISTS(SELECT 1 FROM literary_access WHERE id=1 AND
   (audience='members' OR (audience='reviewers' AND EXISTS(SELECT 1 FROM literary_reviewers WHERE member=?))))`;
 const reviewer='EXISTS(SELECT 1 FROM literary_reviewers WHERE member=?)';
-const MAX_FORM_BYTES=280000; // percent encoding of up to 30k UTF-16 code units, plus fields
+const MAX_FORM_BYTES=300000; // percent encoding of up to 30k UTF-16 code units, plus fields
 async function readForm(req) {
   if(Number(req.headers.get('Content-Length'))>MAX_FORM_BYTES)return null;
   const reader=req.body?.getReader();
@@ -141,22 +147,23 @@ function contributePage(entries,submitted) {
   const status={pending:'In review',accepted:'Accepted',archived:'Closed'};
   return screen('The submissions desk','Contribute your writing','A campus memory, a reunion reflection, or a story you’ve never told the batch.',`
     ${submitted?'<p role="status"><strong>Piece sent to the editors.</strong> Nothing has been published.</p>':''}
-    <p class="lsd-writing-rule"><strong>One rule: no AI.</strong> Write it yourself, in your own voice.</p>
     <form class="lsd-form" method="post" action="${contribute}">
       <label>Title<input type="text" name="title" maxlength="140" required></label>
       <label>Short introduction (optional)<input type="text" name="deck" maxlength="240"></label>
       <label>Your piece<textarea name="body" rows="14" maxlength="30000" placeholder="Separate paragraphs with a blank line." required></textarea></label>
       ${coverPicker()}
+      ${memoryLinksField()}
       <label class="lsd-consent"><input type="checkbox" name="consent" value="1" required> I wrote this piece myself, without AI. If accepted, it can appear in LSD under my name.</label>
       <button type="submit">Send to editors</button>
     </form>
     ${entries.length?`<h2>Your submissions</h2><ul class="lsd-submissions">${entries.map(s=>`<li><strong>${e(s.title)}</strong> <small>${e(status[s.state])}</small></li>`).join('')}</ul>`:''}`);
 }
-function reviewPage(entries,selected,reviewed,cover=null) {
+function reviewPage(entries,selected,reviewed,cover=null,links=[]) {
   const controls=selected?`<a href="${review}">← Back to queue</a><h2>${e(selected.title)}</h2>
     <p><strong>By ${e(selected.name)}</strong></p>${selected.deck?`<p>${e(selected.deck)}</p>`:''}
     ${cover?photoMarkup(cover):''}
     ${JSON.parse(selected.body).map(p=>`<p>${e(p)}</p>`).join('')}
+    ${links.length?`<h3>Suggested Memories</h3><ul>${links.map(link=>`<li><a href="/posts/${encodeURIComponent(link.post)}">${e(link.title)}</a></li>`).join('')}</ul>`:''}
     <form class="lsd-form" method="post" action="${review}">${field('entry',selected.id)}
       <button name="action" value="approve" type="submit">Approve for private preview</button>
       <button name="action" value="archive" type="submit">Close without publishing</button>
@@ -182,12 +189,13 @@ export async function literaryActions({path,post,req,me,db,one,all,sql,show,redi
     const id=url.searchParams.get('entry');
     if(id!==null){
       if(!validId(id))return missing();
-      const selected=await one(`SELECT sub.id,sub.title,sub.deck,sub.body,r.name FROM literary_submissions sub
-        JOIN roster r ON r.id=sub.author WHERE sub.id=? AND sub.state='pending' AND ${reviewer}`,id,me);
+      const selected=await one(`SELECT sub.id,sub.title,sub.deck,sub.body,r.name,sl.links AS memory_links FROM literary_submissions sub
+        JOIN roster r ON r.id=sub.author LEFT JOIN literary_submission_links sl ON sl.submission=sub.id WHERE sub.id=? AND sub.state='pending' AND ${reviewer}`,id,me);
       if(!selected)return missing();
       const cover=await one(`SELECT u.id,u.caption,${coverTitle} AS title ${coverJoin}
         JOIN literary_submission_covers c ON c.photo=u.id AND c.submission=? WHERE ${coverAllowed} AND ${reviewer}`,id,me);
-      return show('Editorial queue',reviewPage([],selected,false,cover));
+      const links=await readMemoryLinks(all,parseLiteraryIds(selected.memory_links));
+      return show('Editorial queue',reviewPage([],selected,false,cover,links));
     }
     const entries=await all(`SELECT sub.id,sub.title,r.name FROM literary_submissions sub JOIN roster r ON r.id=sub.author
       WHERE sub.state='pending' AND ${reviewer} ORDER BY sub.submitted,sub.id LIMIT 40`,me);
@@ -207,20 +215,23 @@ export async function literaryActions({path,post,req,me,db,one,all,sql,show,redi
     if(!paragraphs.length||paragraphs.length>200)return invalid('Use no more than 200 paragraphs.');
     const cover=get('cover');
     if(cover&&!validCover(cover))return invalid('Choose a cover from Memories or leave it blank.');
-    const id=crypto.randomUUID(), insert=`INSERT INTO literary_submissions(id,author,title,deck,body,submitted)
-      SELECT ?,?,?,?,?,? WHERE ${access} AND (SELECT COUNT(*) FROM literary_submissions WHERE author=? AND state='pending')<8`;
-    const values=[id,me,title,deck,JSON.stringify(paragraphs),Date.now(),me,me];
-    if(cover){
-      const result=await db.batch([
-        sql(insert+` AND EXISTS(${allowedCover})`,...values,cover),
-        sql(`INSERT INTO literary_submission_covers(submission,photo) SELECT id,? FROM literary_submissions WHERE id=?`,cover,id)
-      ]);
-      if((result[1]?.meta?.changes ?? result[1]?.changes ?? 0)>0)return redirect(contribute+'?submitted=1');
-      if(!await one(allowedCover,cover))return invalid('That cover is no longer available. Choose another or send without a cover.');
-      return invalid('This piece wasn’t saved. The desk accepts up to eight pending pieces per writer.');
-    }
-    const saved=await one(insert+` RETURNING id`,...values);
-    return saved?redirect(contribute+'?submitted=1'):invalid('This piece wasn’t saved. The desk accepts up to eight pending pieces per writer.');
+    const {ids:links,error:linksError}=await checkMemoryLinks(all,get('memory_links'));
+    if(linksError)return invalid(linksError);
+    const id=crypto.randomUUID(), linkData=JSON.stringify(links);
+    const result=await db.batch([
+      sql(`INSERT INTO literary_submissions(id,author,title,deck,body,submitted)
+        SELECT ?,?,?,?,?,? WHERE ${access} AND (SELECT COUNT(*) FROM literary_submissions WHERE author=? AND state='pending')<8
+        AND (?='' OR EXISTS(${allowedCover}))
+        AND (SELECT count(*) ${approvedLinkJoin} WHERE ${approvedLinkVisible})=?`,
+        id,me,title,deck,JSON.stringify(paragraphs),Date.now(),me,me,cover,cover,linkData,links.length),
+      sql(`INSERT INTO literary_submission_links(submission,links) SELECT id,? FROM literary_submissions WHERE id=?`,linkData,id),
+      ...(cover?[sql(`INSERT INTO literary_submission_covers(submission,photo) SELECT id,? FROM literary_submissions WHERE id=?`,cover,id)]:[])
+    ]);
+    if((result[1]?.meta?.changes ?? result[1]?.changes ?? 0)>0)return redirect(contribute+'?submitted=1');
+    if(cover&&!await findLiteraryCover(one,cover))return invalid('That cover is no longer available. Choose another or send without a cover.');
+    if(links.length && (await readMemoryLinks(all,links)).length!==links.length)
+      return invalid('One or more Memories links is no longer available. Remove it and try again.');
+    return invalid('This piece wasn’t saved. The desk accepts up to eight pending pieces per writer.');
   }
 
   const id=get('entry'), action=get('action'), now=Date.now();
@@ -241,9 +252,17 @@ export async function literaryActions({path,post,req,me,db,one,all,sql,show,redi
     sql(`INSERT INTO literary_review_articles(slug)
       SELECT a.slug FROM literary_articles a JOIN literary_submissions sub ON sub.id=?
       WHERE a.slug=? AND a.published=0 AND sub.state='pending' AND ${reviewer}`,id,slug,me),
+    sql(`INSERT INTO literary_story_metadata(slug,links,cover)
+      SELECT story.slug,COALESCE((SELECT json_group_array(id) FROM (
+        SELECT mp.id FROM json_each(sl.links) entry JOIN posts mp ON mp.id=entry.value
+        LEFT JOIN memory_albums ma ON ma.post=mp.id WHERE ${approvedLinkVisible} ORDER BY CAST(entry.key AS INTEGER)
+      )), '[]'),json_extract(story.photos,'$[0]')
+      FROM literary_articles story JOIN literary_submissions sub ON sub.id=?
+      LEFT JOIN literary_submission_links sl ON sl.submission=sub.id
+      WHERE story.slug=? AND story.published=0 AND sub.state='pending' AND ${reviewer}`,id,slug,me),
     sql(`UPDATE literary_submissions SET state='accepted',reviewer=?,reviewed=?,article_slug=?
       WHERE id=? AND state='pending' AND ${reviewer}
         AND EXISTS(SELECT 1 FROM literary_review_articles WHERE slug=?)`,me,now,slug,id,me,slug)
   ]);
-  return (approved[2]?.meta?.changes ?? approved[2]?.changes ?? 0)>0?redirect(review+'?reviewed=1'):missing();
+  return (approved[3]?.meta?.changes ?? approved[3]?.changes ?? 0)>0?redirect(review+'?reviewed=1'):missing();
 }

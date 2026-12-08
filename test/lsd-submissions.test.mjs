@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fixture} from './fixture.mjs';
-import {literaryActions} from '../lsd-submissions.mjs';
+import {allowedCover,coverPicker,findLiteraryCover,literaryActions} from '../lsd-submissions.mjs';
 
 function desk(){
   const {sqlite,env:{DB:db}}=fixture();
@@ -93,6 +93,8 @@ test('cover picker takes only visible, in-album Memories photos and preserves re
   const screen=await (await send('/lsd/contribute')).text();
   assert.match(screen,/Cover image/);
   assert.match(screen,/without AI/);
+  assert.doesNotMatch(screen,/One rule:/);
+  assert.match(screen,/name="memory_links"/);
   assert.match(screen,/src="\/lsd\/cover-picker-js"/);
   for(const path of ['/lsd/cover-search','/lsd/cover-picker-js']){
     assert.equal((await send(path,{me:0})).status,404);
@@ -135,4 +137,52 @@ test('review stores valid chosen cover first and safely falls back when removed'
     assert.deepEqual(JSON.parse(story.photos),remove?[]:[id]);
     assert.equal(story.published,0);
   }
+});
+
+test('contributed Memories stay pending, are validated, and are rechecked in approval order',async()=>{
+  const {sqlite,send}=desk();
+  archive(sqlite);
+  sqlite.exec(`INSERT INTO posts(id,author,body,created) VALUES
+    ('memory-first',2,'First memory',20),('memory-stale',2,'Stale memory',21),('memory-last',2,'Last memory',22)`);
+  const submit=memory_links=>send('/lsd/contribute',{params:{title:'With sources',body:'Words',consent:'1',cover:'cover-ok',memory_links}});
+  for(const invalid of ['https://elsewhere.test/posts/cover-open','/posts/cover-excluded','/posts/cover-hidden','/posts/cover-topic'])
+    assert.equal((await submit(invalid)).status,400,invalid);
+  assert.equal((await submit('/posts/memory-last\nhttps://iima-class-of-2006.in/posts/memory-stale\n/posts/memory-first')).status,303);
+  const draft=sqlite.prepare('SELECT id FROM literary_submissions').get();
+  const saved=sqlite.prepare('SELECT links FROM literary_submission_links WHERE submission=?').get(draft.id);
+  assert.deepEqual(JSON.parse(saved.links),['memory-last','memory-stale','memory-first']);
+  assert.equal(sqlite.prepare('SELECT count(*) n FROM literary_story_metadata').get().n,0);
+  const previewUrl='/lsd/review?entry='+draft.id;
+  const preview=await (await send(previewUrl,{me:1,editor:true})).text();
+  assert.match(preview,/Last memory[\s\S]*Stale memory[\s\S]*First memory/);
+  sqlite.exec("UPDATE posts SET hidden=1 WHERE id='memory-stale'");
+  assert.doesNotMatch(await (await send(previewUrl,{me:1,editor:true})).text(),/Stale memory/);
+  assert.equal((await send('/lsd/review',{me:1,editor:true,params:{entry:draft.id,action:'approve'}})).status,303);
+  const {slug,links,cover}=sqlite.prepare('SELECT slug,links,cover FROM literary_story_metadata').get();
+  assert.deepEqual(JSON.parse(links),['memory-last','memory-first']);
+  assert.equal(cover,'cover-ok');
+  assert.equal(sqlite.prepare('SELECT published FROM literary_articles WHERE slug=?').get(slug).published,0);
+});
+
+test('edit form can prefill a centrally validated cover and initialization leaves it selected',async()=>{
+  const {sqlite,send}=desk();
+  archive(sqlite);
+  const one=async(q,...args)=>sqlite.prepare(q).get(...args);
+  assert.equal((await findLiteraryCover(one,'cover-ok')).title,'Placecom');
+  assert.equal(await findLiteraryCover(one,'../../private'),null);
+  assert.equal(await findLiteraryCover(one,'cover-secret'),undefined);
+  assert.equal(sqlite.prepare(allowedCover).get('cover-ok').id,'cover-ok');
+  const html=coverPicker({id:'cover-ok',title:'Photo <green>',caption:''});
+  assert.match(html,/name="cover" value="cover-ok"/);
+  assert.match(html,/data-cover-selected><span data-cover-preview>/);
+  assert.match(html,/Photo &lt;green&gt;/);
+  const script=await (await send('/lsd/cover-picker-js')).text();
+  const coverField={value:'cover-ok'};
+  const dom={
+    hidden:true,
+    querySelector(selector){return selector==='input[name="cover"]'?coverField:{addEventListener(){}};}
+  };
+  new Function('document',script)({querySelector:()=>dom});
+  assert.equal(coverField.value,'cover-ok');
+  assert.equal(dom.hidden,false);
 });

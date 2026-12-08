@@ -64,7 +64,8 @@ export function literaryDesk(entries,{canReview=false}={}){
     </section>
     <section class="lsd-contribute" id="lsd-contribute" aria-labelledby="lsd-contribute-title">
       <div><p class="lsd-kicker">Letters to the desk</p><h2 id="lsd-contribute-title">Contribute your writing</h2>
-      <p>A dorm-room story, a campus ritual, or something you only understood years later. We’d love to read it.</p></div>
+      <p>A dorm-room story, a campus ritual, or something you only understood years later. We’d love to read it.</p>
+      <p class="lsd-contribute-rule"><strong>Only one rule: no AI.</strong> Write it yourself, in your own voice.</p></div>
       <div class="lsd-contribute-actions"><a class="lsd-submit-link" href="/lsd/contribute">Send us a piece <span aria-hidden="true">↗</span></a>
       ${canReview?'<a class="lsd-review-link" href="/lsd/review">Editorial queue</a>':''}</div>
     </section></div>`;
@@ -82,16 +83,33 @@ function gallery(photos){
       </a><figcaption><a href="/posts/${encodeURIComponent(post)}">${e(album.title)} <span aria-hidden="true">↗</span></a></figcaption>
     </figure>`).join('')}</div></section>`:'';
 }
+function linkedGallery(memories){
+  if(!memories.length)return '';
+  return `<section class="lsd-archive lsd-linked-memories" aria-labelledby="lsd-linked-title">
+    <p class="lsd-kicker">Alongside this story</p><h2 id="lsd-linked-title">Linked memories</h2>
+    <div class="lsd-linked-grid">${memories.map(row=>{
+      const media=typeof row.cover==='string'?row.cover:row.cover?.id;
+      return `<a class="lsd-linked-card" href="/posts/${encodeURIComponent(row.post)}">
+        ${media?`<img src="${photoUrl(media,640)}" alt="${e(row.caption||row.cover?.caption||'')}" loading="lazy" decoding="async">`:''}
+        <span><span class="lsd-linked-type">From Memories</span><strong>${e(row.title||'Open memory')} <span aria-hidden="true">↗</span></strong></span>
+      </a>`;
+    }).join('')}</div>
+  </section>`;
+}
 export function literaryArticle(row,photos,next){
+  const linked=Array.isArray(row.linkedMemories)?row.linkedMemories:[];
+  const linkedPosts=new Set(linked.map(memory=>memory.post));
+  const issueLink=row.inIssue===0?'<a href="/">← Home</a>':'<a href="/lsd">← Literary Symposium Desk</a>';
   const paragraphs=JSON.parse(row.body),minutes=Math.max(1,Math.ceil(paragraphs.join(' ').trim().split(/\s+/).length/220));
-  return `<div class="lsd lsd-reading"><nav class="lsd-breadcrumb" aria-label="Breadcrumb"><a href="/lsd">← Literary Symposium Desk</a></nav>
+  return `<div class="lsd lsd-reading"><nav class="lsd-breadcrumb lsd-article-nav" aria-label="Story links">${issueLink}${row.canEdit?`<a class="lsd-edit-link" href="${url(row.slug)}/edit">Edit Story</a>`:''}</nav>
     <article class="lsd-article">
       <header class="lsd-article-head"><p class="lsd-kicker">${e(row.category)} <span aria-hidden="true">/</span> The reunion issue</p>
       <h1>${e(row.title)}</h1>${row.deck?`<p class="lsd-deck">${e(row.deck)}</p>`:''}<div class="lsd-article-meta">${author(row)}<div class="lsd-story-stats"><span>${minutes} min read</span>${readers(row.readerCount)}</div></div></header>
-      <div class="lsd-prose">${paragraphs.map(p=>`<p>${e(p)}</p>`).join('')}<div class="lsd-end" aria-hidden="true">✦</div></div>
+      <div class="lsd-prose lsd-story-prose">${paragraphs.map(p=>`<p>${e(p)}</p>`).join('')}<div class="lsd-end" aria-hidden="true">✦</div></div>
     </article>
-    ${gallery(photos)}
-    <nav class="lsd-next" aria-label="More from the desk"><a href="/lsd">← All pieces</a>${next?`<a href="${url(next.slug)}"><small>Read next</small>${e(next.title)} →</a>`:''}</nav>
+    ${linkedGallery(linked)}
+    ${gallery(photos.filter(photo=>!linkedPosts.has(photo.post)))}
+    ${row.inIssue===0?'':`<nav class="lsd-next" aria-label="More from the desk"><a href="/lsd">← All pieces</a>${next?`<a href="${url(next.slug)}"><small>Read next</small>${e(next.title)} →</a>`:''}</nav>`}
   </div>`;
 }
 export function literaryProfile(rows){

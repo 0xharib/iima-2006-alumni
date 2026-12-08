@@ -41,6 +41,7 @@ test('LSD home entry, hub, manuscripts, authors and archive honor existing visib
   assert.doesNotMatch(hub,/Unlisted issue|Here is the opening/);
   assert.match(hub,/href="\/lsd\/contribute"/);
   assert.match(hub,/href="\/lsd\/review"/);
+  assert.match(hub,/Only one rule: no AI/);
   assert.match(hub,/Read by 0 Alums/);
   const tally=()=>sqlite.prepare("SELECT count(*) AS n FROM literary_reads WHERE slug='first'").get().n;
   assert.equal((await call('/lsd/first',user,null,{'Sec-Purpose':'prefetch'})).status,200);
@@ -68,12 +69,19 @@ test('LSD home entry, hub, manuscripts, authors and archive honor existing visib
   for(const blocked of [author,otherAdmin]){
     assert.doesNotMatch(await body(await call('/',blocked)),/Read the journal/);
     assert.equal((await call('/lsd',blocked)).status,404);
-    assert.equal((await call('/lsd/first',blocked)).status,404);
+    assert.equal((await call('/lsd/second',blocked)).status,404);
+    assert.equal((await call('/lsd/second/edit',blocked)).status,404);
     assert.equal((await call('/lsd/contribute',blocked)).status,404);
     assert.equal((await call('/lsd/review',blocked)).status,404);
     assert.equal((await call('/lsd/cover-search?q=Placecom',blocked)).status,404);
-    assert.doesNotMatch(await body(await call('/people/2',blocked)),/href="\/lsd\/first"/);
+    if(blocked===otherAdmin)assert.doesNotMatch(await body(await call('/people/2',blocked)),/href="\/lsd\/first"/);
   }
+  assert.equal((await call('/lsd/first',otherAdmin)).status,404);
+  assert.equal((await call('/lsd/first/edit',otherAdmin)).status,404);
+  const own=await body(await call('/lsd/first',author,null,{'Sec-Purpose':'prefetch'}));
+  assert.match(own,/href="\/lsd\/first\/edit">Edit Story/);
+  assert.doesNotMatch(own,/href="\/lsd\/second"|All pieces/);
+  assert.match(await body(await call('/people/2',author)),/href="\/lsd\/first"/);
   assert.equal(tally(),1);
   sqlite.exec("INSERT INTO literary_reviewers VALUES(2)");
   assert.match(await body(await call('/lsd/first',author)),/2 Readers/);
@@ -92,7 +100,7 @@ test('submission through the site stays private until editor approval and then e
   const [editor,writer]=await Promise.all([session(1,'caa1'),session(2,'caa2')]);
   const formPage=await body(await call('/lsd/contribute',writer));
   assert.match(formPage,/Contribute your writing/);
-  assert.match(formPage,/One rule: no AI/);
+  assert.doesNotMatch(formPage,/Only one rule: no AI/);
   assert.match(formPage,/I wrote this piece myself, without AI/);
   const saved=await call('/lsd/contribute',writer,{
     title:'The old courtyard',deck:'An afternoon on campus',body:'We walked slowly across campus.',consent:'1',author:'1'
@@ -109,4 +117,27 @@ test('submission through the site stays private until editor approval and then e
   assert.match(story,/href="\/people\/2"/);
   const article=sqlite.prepare('SELECT published FROM literary_articles').get();
   assert.equal(article.published,0);
+});
+
+
+test('an original author edits an approved story without broadening issue access',async()=>{
+  const {sqlite,call,session}=fixture();
+  const author=await session(2,'987eed');
+  const admin=await session(1,'456eab');
+  sqlite.exec(`
+    INSERT INTO posts(id,author,body,created,hidden) VALUES('editorial-linked',2,'Christmas on campus',0,0);
+    INSERT INTO literary_articles VALUES('solo',2,'An old title','','Essay','["Original"]','[]',1,0);
+    INSERT INTO literary_review_articles VALUES('solo');
+  `);
+  assert.equal((await call('/lsd',author)).status,404);
+  assert.equal((await call('/lsd/solo/edit',admin)).status,404);
+  await body(await call('/lsd/solo/edit',author));
+  const saved=await call('/lsd/solo/edit',author,{revision:'',title:'A new title',body:'The revised memory.',
+    memory_links:'/posts/editorial-linked',cover:'',original_cover:''});
+  assert.equal(saved.status,303);
+  const story=await body(await call('/lsd/solo',author));
+  assert.match(story,/A new title/);
+  assert.match(story,/href="\/posts\/editorial-linked"[\s\S]*Christmas on campus/);
+  assert.equal(sqlite.prepare("SELECT published FROM literary_articles WHERE slug='solo'").get().published,0);
+  assert.equal((await call('/lsd/solo/edit',author,{revision:'',title:'Overwrite',body:'No'})).status,409);
 });
