@@ -157,7 +157,8 @@ function screen(kicker,title,summary,content) {
       <div class="lsd-prose">${content}</div>
     </section></div>`;
 }
-const availableAuthors=`FROM roster r JOIN members m ON m.id=r.id WHERE m.suspended=0`;
+const availableAuthors=`FROM roster r LEFT JOIN members m ON m.id=r.id
+  WHERE coalesce(m.suspended,0)=0 AND lower(trim(r.name))<>'test'`;
 const offlinePath=review+'?add=offline';
 const offlineAuthorScript=String.raw`(()=>{
   const picker=document.querySelector('[data-offline-author]');

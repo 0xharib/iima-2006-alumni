@@ -248,7 +248,7 @@ test('Rejoy search matches the same author and tags as Memories; link one album 
 test('an LSD editor can queue an offline piece for a classmate, with consent and the original byline',async()=>{
   const {sqlite,call,session}=fixture();
   sqlite.exec(`
-    INSERT INTO roster VALUES(3,'Offline Writer','D3','Poet'),(4,'Suspended Writer','D4','');
+    INSERT INTO roster VALUES(3,'Offline Writer','D3','Poet'),(4,'Suspended Writer','D4',''),(5,'Unregistered Writer','D5','');
     INSERT INTO members(id,role,invited,suspended) VALUES(3,'member',1,0),(4,'member',1,1);
     INSERT INTO literary_reviewers VALUES(2);
     INSERT INTO posts(id,author,body,created) VALUES('offline-memory',3,'An archive image',1);
@@ -260,6 +260,7 @@ test('an LSD editor can queue an offline piece for a classmate, with consent and
   const form=await body(await call(url,editor));
   assert.match(form,/name="author" required/);
   assert.match(form,/Offline Writer \(Poet\)/);
+  assert.match(form,/Unregistered Writer/);
   assert.doesNotMatch(form,/Suspended Writer/);
   assert.match(form,/gave permission to share it in LSD/);
   assert.equal((await call(url,siteAdmin)).status,404);
@@ -295,4 +296,6 @@ test('an LSD editor can queue an offline piece for a classmate, with consent and
   assert.doesNotMatch(content,/Entered offline by/);
   assert.equal((await call(story,siteAdmin)).status,404);
   assert.equal(sqlite.prepare('SELECT published FROM literary_articles').get().published,0);
+  assert.equal((await call('/lsd/review',editor,{...data,author:'5',title:'Author not signed up'})).status,303);
+  assert.equal(sqlite.prepare("SELECT author FROM literary_submissions WHERE title='Author not signed up'").get().author,5);
 });
