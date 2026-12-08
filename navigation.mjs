@@ -42,6 +42,8 @@ body>nav.app-bottom-nav{display:none}
  .member-site .desktop-menu,.member-site .mobile-menu{display:none}
  body>nav.app-bottom-nav{box-sizing:border-box;position:fixed;inset:auto 0 0;z-index:100;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-items:stretch;gap:0;width:100%;max-width:none;height:calc(66px + env(safe-area-inset-bottom,0px));margin:0;padding:0 env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);border:0;border-top:1px solid var(--concrete);border-radius:0;background:var(--paper);color:var(--ink);box-shadow:0 -4px 16px #0002;transform:none;filter:none;backdrop-filter:none;isolation:isolate}
  body>nav.app-bottom-nav>a,body>nav.app-bottom-nav .nav-more>summary{box-sizing:border-box;display:flex;flex-direction:column;gap:4px;align-items:center;justify-content:center;min-width:0;height:65px;margin:0;padding:3px 0;border:0;border-top:3px solid transparent;border-radius:0;color:var(--ink);background:transparent;text-decoration:none;font:600 .72rem/1.1 var(--sans);white-space:nowrap}
+ /* A page may resize chart SVGs globally. Keep navigation icons at their intended size. */
+ body>nav.app-bottom-nav>a>svg,body>nav.app-bottom-nav .nav-more>summary>svg{display:block;flex:0 0 22px;width:22px;height:22px}
  body>nav.app-bottom-nav [aria-current=page],body>nav.app-bottom-nav details[open]>summary{color:var(--brick);border-top-color:var(--brick)}
  body>nav.app-bottom-nav .nav-more{position:static}
  body>nav.app-bottom-nav .nav-more-panel{position:absolute;inset:auto 0 100% 0;border-radius:20px 20px 0 0;padding:1.2rem 1.4rem;box-shadow:0 -12px 45px #0005;max-height:65vh;overflow:auto}
