@@ -1,3 +1,4 @@
+import {storyMemoryPicker} from './lsd-memory-picker.mjs';
 import {memoryPickerFilter} from './memory-search.mjs';
 import {escape as e} from './views.mjs';
 import {literaryPendingEditor} from './lsd-pending-editor.mjs';
@@ -156,6 +157,49 @@ function screen(kicker,title,summary,content) {
       <div class="lsd-prose">${content}</div>
     </section></div>`;
 }
+const availableAuthors=`FROM roster r JOIN members m ON m.id=r.id WHERE m.suspended=0`;
+const offlinePath=review+'?add=offline';
+const offlineAuthorScript=String.raw`(()=>{
+  const picker=document.querySelector('[data-offline-author]');
+  if(!picker)return;
+  const field=picker.querySelector('select'), search=picker.querySelector('input'),
+    searchLabel=picker.querySelector('[data-offline-author-filter]'), status=picker.querySelector('[data-offline-author-count]');
+  const [placeholder,...options]=[...field.options];
+  searchLabel.hidden=false;
+  search.addEventListener('keydown',event=>{
+    if(event.key==='Enter'){event.preventDefault();field.focus();}
+  });
+  search.addEventListener('input',()=>{
+    const chosen=field.value;
+    const terms=search.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    const matches=options.filter(o=>terms.every(term=>o.textContent.toLowerCase().includes(term)));
+    const selected=options.find(o=>o.value===chosen);
+    const visible=selected&&!matches.includes(selected)?[selected,...matches]:matches;
+    field.replaceChildren(placeholder,...visible);
+    field.value=chosen;
+    status.textContent=matches.length?matches.length+' matching classmates.':'No classmates match that search.';
+  });
+})();`;
+function offlinePage(authors){
+  return screen('Editorial queue','Add offline submission','Enter a piece the author shared with you. It will stay in the queue until an editor publishes it.',`
+    <form class="lsd-form" method="post" action="${review}">
+      <input type="hidden" name="action" value="create-offline">
+      <div class="lsd-offline-author" data-offline-author>
+        <label data-offline-author-filter hidden>Find a classmate<input type="search" maxlength="80" autocomplete="off" placeholder="Name or nickname"></label>
+        <label>Author<select name="author" required>
+          <option value="">Choose the author</option>${authors.map(a=>`<option value="${e(a.id)}">${e(a.name)}${a.nickname?` (${e(a.nickname)})`:''}</option>`).join('')}
+        </select></label>
+        <small class="lsd-field-hint" data-offline-author-count role="status"></small>
+      </div>
+      <label>Title<input type="text" name="title" maxlength="140" required></label>
+      <label>Short introduction (optional)<input type="text" name="deck" maxlength="240"></label>
+      <label>Piece<textarea name="body" rows="14" maxlength="30000" required></textarea></label>
+      ${coverPicker()}
+      ${storyMemoryPicker()}
+      <label class="lsd-consent"><input type="checkbox" name="consent" value="1" required> The author wrote this without AI and gave permission to share it in LSD under their name.</label>
+      <div><button type="submit">Add to editorial queue</button> <a href="${review}">Cancel</a></div>
+    </form><script src="${review}?offline-author-js=1" defer></script>`);
+}
 function contributePage(entries,submitted) {
   const status={pending:'In review',accepted:'Published',archived:'Closed'};
   return screen('The submissions desk','Contribute your writing','A campus memory, a reunion reflection, or a story you’ve never told the batch.',`
@@ -173,7 +217,7 @@ function contributePage(entries,submitted) {
 }
 function reviewPage(entries,flash='') {
   const queue=entries.length?`<ul class="lsd-submissions">${entries.map(s=>`<li><a href="${review}?entry=${encodeURIComponent(s.id)}">${e(s.title)}</a> <small>by ${e(s.name)}</small></li>`).join('')}</ul>`:'<p>No pieces are waiting.</p>';
-  return screen('For editors','Editorial queue','Review and edit submissions before publishing them to LSD.',`${flash?`<p role="status">${e(flash)}</p>`:''}${queue}`);
+  return screen('For editors','Editorial queue','Review and edit submissions before publishing them to LSD.',`${flash?`<p role="status">${e(flash)}</p>`:''}<a class="lsd-submit-link lsd-offline-action" href="${offlinePath}">Add offline submission</a>${queue}`);
 }
 export async function literaryActions({path,post,req,me,db,one,all,sql,show,redirect,missing,invalid,editor,accessible}) {
   if(![contribute,review,coverSearch,coverScript].includes(path))return undefined;
@@ -190,6 +234,12 @@ export async function literaryActions({path,post,req,me,db,one,all,sql,show,redi
       const entries=await all('SELECT title,state FROM literary_submissions WHERE author=? ORDER BY submitted DESC,id DESC LIMIT 24',me);
       return show('Contribute your writing',contributePage(entries,url.searchParams.get('submitted')==='1'));
     }
+    if(url.searchParams.get('offline-author-js')==='1')
+      return new Response(offlineAuthorScript,{headers:{...noStore,'Content-Type':'text/javascript; charset=utf-8'}});
+    if(url.searchParams.get('add')==='offline'){
+      const authors=await all(`SELECT r.id,r.name,r.nickname ${availableAuthors} AND ${reviewer} ORDER BY r.name COLLATE NOCASE,r.id`,me);
+      return show('Add offline submission',offlinePage(authors));
+    }
     const id=url.searchParams.get('entry');
     if(id!==null){
       if(!validId(id))return missing();
@@ -205,11 +255,16 @@ export async function literaryActions({path,post,req,me,db,one,all,sql,show,redi
   const form=await readForm(req);
   if(!form)return invalid('This submission is too large.');
   const get=(name)=>typeof form.get(name)==='string'?form.get(name):'';
-  if(!reviewPath){
+  const offline=reviewPath&&get('action')==='create-offline';
+  if(!reviewPath||offline){
     const title=get('title').trim(), deck=get('deck').trim();
     const draft=get('body').replace(/\r\n?/g,'\n').trim();
     if(!title||title.length>140||deck.length>240||!draft||draft.length>30000)return invalid('Enter a title and a piece within the stated limits.');
-    if(get('consent')!=='1')return invalid('Please confirm you wrote the piece yourself, without AI, and agree to share it.');
+    if(get('consent')!=='1')return invalid(offline?'Confirm the author’s permission and that they wrote the piece without AI.':
+      'Please confirm you wrote the piece yourself, without AI, and agree to share it.');
+    const author=offline?Number(get('author')):me;
+    if(offline&&(!/^[1-9]\d*$/.test(get('author'))||!Number.isSafeInteger(author)||
+      !await one(`SELECT r.id ${availableAuthors} AND r.id=?`,author)))return invalid('Choose the author from the classmate list.');
     const paragraphs=draft.split(/\n[^\S\n]*\n+/).map(s=>s.trim()).filter(Boolean);
     if(!paragraphs.length||paragraphs.length>200)return invalid('Use no more than 200 paragraphs.');
     const cover=get('cover');
@@ -219,14 +274,16 @@ export async function literaryActions({path,post,req,me,db,one,all,sql,show,redi
     const id=crypto.randomUUID(), linkData=JSON.stringify(links);
     const result=await db.batch([
       sql(`INSERT INTO literary_submissions(id,author,title,deck,body,submitted)
-        SELECT ?,?,?,?,?,? WHERE ${access} AND (SELECT COUNT(*) FROM literary_submissions WHERE author=? AND state='pending')<8
+        SELECT ?,?,?,?,?,? WHERE ${offline?`${reviewer} AND EXISTS(SELECT 1 ${availableAuthors} AND r.id=?)`:access}
+        AND (SELECT COUNT(*) FROM literary_submissions WHERE author=? AND state='pending')<8
         AND (?='' OR EXISTS(${allowedCover}))
         AND (SELECT count(*) ${memoryLinkJoin} WHERE ${memoryLinkVisible})=?`,
-        id,me,title,deck,JSON.stringify(paragraphs),Date.now(),me,me,cover,cover,linkData,links.length),
+        id,author,title,deck,JSON.stringify(paragraphs),Date.now(),me,...(offline?[author]:[]),author,cover,cover,linkData,links.length),
       sql(`INSERT INTO literary_submission_links(submission,links) SELECT id,? FROM literary_submissions WHERE id=?`,linkData,id),
+      ...(offline?[sql(`INSERT INTO literary_offline_intake(submission,entered_by) SELECT id,? FROM literary_submissions WHERE id=?`,me,id)]:[]),
       ...(cover?[sql(`INSERT INTO literary_submission_covers(submission,photo) SELECT id,? FROM literary_submissions WHERE id=?`,cover,id)]:[])
     ]);
-    if((result[1]?.meta?.changes ?? result[1]?.changes ?? 0)>0)return redirect(contribute+'?submitted=1');
+    if((result[1]?.meta?.changes ?? result[1]?.changes ?? 0)>0)return redirect(offline?review+'?entry='+encodeURIComponent(id)+'&offline-added=1':contribute+'?submitted=1');
     if(cover&&!await findLiteraryCover(one,cover))return invalid('That cover is no longer available. Choose another or send without a cover.');
     if(links.length && (await readMemoryLinks(all,links)).length!==links.length)
       return invalid('One or more Memories links is no longer available. Remove it and try again.');

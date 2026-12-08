@@ -244,3 +244,55 @@ test('Rejoy search matches the same author and tags as Memories; link one album 
   sqlite.exec("INSERT INTO removed_album_photos VALUES('chosen',15)");
   assert.doesNotMatch(await body(await call('/lsd/ode',editor)),/Linked memories|\/media\/post\/chosen/);
 });
+
+test('an LSD editor can queue an offline piece for a classmate, with consent and the original byline',async()=>{
+  const {sqlite,call,session}=fixture();
+  sqlite.exec(`
+    INSERT INTO roster VALUES(3,'Offline Writer','D3','Poet'),(4,'Suspended Writer','D4','');
+    INSERT INTO members(id,role,invited,suspended) VALUES(3,'member',1,0),(4,'member',1,1);
+    INSERT INTO literary_reviewers VALUES(2);
+    INSERT INTO posts(id,author,body,created) VALUES('offline-memory',3,'An archive image',1);
+    INSERT INTO uploads VALUES('offline-cover',3,'offline','image/jpeg','01','Cover','offline-memory',0);
+  `);
+  const [siteAdmin,editor,author]=await Promise.all([session(1,'aaa1'),session(2,'aaa2'),session(3,'aaa3')]);
+  const url='/lsd/review?add=offline';
+  assert.match(await body(await call('/lsd/review',editor)),/Add offline submission/);
+  const form=await body(await call(url,editor));
+  assert.match(form,/name="author" required/);
+  assert.match(form,/Offline Writer \(Poet\)/);
+  assert.doesNotMatch(form,/Suspended Writer/);
+  assert.match(form,/gave permission to share it in LSD/);
+  assert.equal((await call(url,siteAdmin)).status,404);
+  assert.equal((await call(url,author)).status,404);
+  assert.equal((await call('/lsd/review?offline-author-js=1',author)).status,404);
+  const data={action:'create-offline',author:'3',title:'An offline essay',body:'First line.\nSecond line.\n\nSecond paragraph.',consent:'1',
+    cover:'offline-cover',memory_links:'/posts/offline-memory'};
+  for(const viewer of [siteAdmin,author]){
+    assert.equal((await call('/lsd/review',viewer,data)).status,404);
+  }
+  assert.equal((await call('/lsd/review',editor,{...data,consent:''})).status,400);
+  assert.equal((await call('/lsd/review',editor,{...data,author:'4'})).status,400);
+  assert.equal(sqlite.prepare('SELECT count(*) AS n FROM literary_submissions').get().n,0);
+  const response=await call('/lsd/review',editor,data);
+  assert.equal(response.status,303);
+  const row=sqlite.prepare('SELECT id,author,state,body FROM literary_submissions').get();
+  assert.equal(row.author,3);
+  assert.equal(row.state,'pending');
+  assert.deepEqual(JSON.parse(row.body),['First line.\nSecond line.','Second paragraph.']);
+  assert.equal(sqlite.prepare('SELECT entered_by FROM literary_offline_intake').get().entered_by,2);
+  const draft=await body(await call(response.headers.get('Location'),editor));
+  assert.match(draft,/By Offline Writer/);
+  assert.match(draft,/Offline submission added\.[\s\S]*Entered offline by Test Classmate/);
+  assert.match(draft,/name="cover" value="offline-cover"/);
+  assert.match(draft,/data-memory-id="offline-memory"/);
+  const story='/lsd/writing-'+row.id;
+  assert.equal((await call(story,editor)).status,404);
+  assert.match(await body(await call('/lsd/review',editor)),/An offline essay[\s\S]*by Offline Writer/);
+  const published=await call('/lsd/review',editor,{action:'approve',entry:row.id});
+  assert.equal(published.status,303);
+  const content=await body(await call(story,editor));
+  assert.match(content,/rel="author" href="\/people\/3"[\s\S]*Offline Writer/);
+  assert.doesNotMatch(content,/Entered offline by/);
+  assert.equal((await call(story,siteAdmin)).status,404);
+  assert.equal(sqlite.prepare('SELECT published FROM literary_articles').get().published,0);
+});

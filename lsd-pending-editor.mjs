@@ -16,13 +16,15 @@ const noStore={'Cache-Control':'private, no-store'};
 function stale(){return new Response('This piece changed since you opened it. Keep a copy of your changes and reload the editor.',{status:409,headers:noStore});}
 const changes=result=>result?.meta?.changes??result?.changes??0;
 
-function screen(article,cover,links,saved){
+function screen(article,cover,links,saved,offlineAdded){
   return `<div class="lsd lsd-reading lsd-editor">
     <nav class="lsd-breadcrumb" aria-label="Breadcrumb"><a href="${queue}">← Back to editorial queue</a></nav>
     <section class="lsd-article"><header class="lsd-article-head"><p class="lsd-kicker">LSD · Editorial queue</p>
       <h1>Edit pending piece</h1><p class="lsd-deck">By ${e(article.author_name)}</p></header>
       <div class="lsd-prose">
-        ${saved?' <p role="status"><strong>Changes saved.</strong> The piece is still in the queue.</p>':''}
+        ${offlineAdded?'<p role="status"><strong>Offline submission added.</strong> Nothing has been published.</p>':
+            saved?'<p role="status"><strong>Changes saved.</strong> The piece is still in the queue.</p>':''}
+        ${article.entered_by_name?`<p class="lsd-field-hint">Entered offline by ${e(article.entered_by_name)}.</p>`:''}
         <p>Edit the writing, cover, or linked Memories. Publishing makes the piece visible to the current LSD audience, with its original byline.</p>
         <form class="lsd-form" method="post" action="${queue}">
           ${field('entry',article.id)}${field('revision',article.revision)}
@@ -42,8 +44,9 @@ function screen(article,cover,links,saved){
 export async function literaryPendingEditor({entry,action=null,fields=null,me,db,one,all,sql,show,redirect,missing,invalid}){
   if(!me||typeof entry!=='string'||!validEntry.test(entry))return missing();
   const draft=()=>one(`SELECT sub.id,sub.title,sub.deck,sub.body,author.name AS author_name,
-    cover.photo AS cover_id,links.links AS memory_links,coalesce(rev.revision,'') AS revision
+    entered.name AS entered_by_name,cover.photo AS cover_id,links.links AS memory_links,coalesce(rev.revision,'') AS revision
     FROM literary_submissions sub JOIN roster author ON author.id=sub.author
+    LEFT JOIN literary_offline_intake oi ON oi.submission=sub.id LEFT JOIN roster entered ON entered.id=oi.entered_by
     LEFT JOIN literary_submission_covers cover ON cover.submission=sub.id
     LEFT JOIN literary_submission_links links ON links.submission=sub.id
     LEFT JOIN literary_pending_revisions rev ON rev.submission=sub.id
@@ -53,7 +56,7 @@ export async function literaryPendingEditor({entry,action=null,fields=null,me,db
   const savedLinks=parseLiteraryIds(pending.memory_links);
   if(action===null){
     const [cover,links]=await Promise.all([findLiteraryCover(one,pending.cover_id),readMemoryLinks(all,savedLinks)]);
-    return show('Edit pending piece',screen(pending,cover,links,fields?.get('saved')==='1'));
+    return show('Edit pending piece',screen(pending,cover,links,fields?.get('saved')==='1',!!pending.entered_by_name&&fields?.get('offline-added')==='1'));
   }
   if(!['save','publish','approve'].includes(action)||!fields)return invalid('Choose Save changes or Publish.');
   const legacy=action==='approve'&&[...fields.keys()].every(key=>key==='entry'||key==='action');

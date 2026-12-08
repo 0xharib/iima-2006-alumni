@@ -81,6 +81,10 @@ export const lsdCSS = `
 .lsd-editor .lsd-writing-rule{padding:.6rem .85rem;border-left:3px solid var(--brick);background:var(--tint)}
 .lsd-editor .lsd-form label{display:grid;gap:.32rem;font-weight:700}
 .lsd-editor .lsd-form :is(input:not([type=checkbox]),textarea,select){display:block;width:100%;min-width:0;max-width:100%;box-sizing:border-box;padding:.58rem .68rem;color:var(--ink);background:var(--tile);border:1px solid var(--concrete);border-radius:var(--r-sm);font:inherit;font-weight:450}
+.lsd-offline-action{display:inline-block;margin:.4rem 0 1rem}
+.lsd-offline-author{display:grid;gap:.45rem}
+.lsd-editor .lsd-offline-author [hidden]{display:none}
+.lsd-editor .lsd-offline-author select{display:block;width:100%;padding:.58rem .68rem;border:1px solid var(--concrete);border-radius:var(--r-sm);background:var(--tile);color:var(--ink);font:inherit}
 .lsd-editor .lsd-form textarea{min-height:10rem;resize:vertical}
 .lsd-editor .lsd-form label:has(input[type=checkbox]){display:flex;align-items:flex-start;gap:.6rem;font-weight:500}.lsd-editor .lsd-form input[type=checkbox]{margin-top:.2rem;flex:none;accent-color:var(--brick)}
 .lsd-editor .lsd-form button{justify-self:start;padding:.52rem .84rem}
