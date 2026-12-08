@@ -883,6 +883,18 @@ label,.profile-facts dt,.profile-entry dt{font-weight:600}
 .theme-switch button:hover{opacity:1;background:transparent}
 :root[data-theme=dark] .theme-switch .to-dark,:root:not([data-theme=dark]) .theme-switch .to-light{display:none}
 .bar .account-menu .theme-switch{display:block;margin:.2rem 0 .5rem}
+/* In light mode, the shared navigation and photographic Home header both read as light surfaces. */
+:root[data-theme=light] .bar,:root[data-theme=light] .bar :is(.account-menu,.nav-more-panel,.mobile-menu>div){background-color:var(--paper);color:var(--ink)}
+:root[data-theme=light] .alumni-home .campus-hero{background-color:var(--lime);background-image:linear-gradient(90deg,#f4efe6ff 0%,#f4efe6f5 48%,#f4efe6b8 100%),url('/campus/arches.webp');color:var(--ink)}
+:root[data-theme=light] .alumni-home .campus-hero .reunion-title{color:var(--ink)}
+:root[data-theme=light] .alumni-home .campus-hero .class-label{color:var(--brick-deep)}
+:root[data-theme=light] .alumni-home .campus-hero .hero-lede{color:var(--ink)!important}
+:root[data-theme=light] .alumni-home .campus-hero .cta-quiet{background:var(--paper);color:var(--brick-deep);border-color:var(--brick)}
+:root[data-theme=light] .alumni-home .campus-hero .cta-quiet:hover{background:var(--brick-wash);color:var(--brick-deep)}
+@media(max-width:650px){
+  :root[data-theme=light] .alumni-home .campus-hero{background-image:linear-gradient(180deg,#f4efe6fa,#f4efe6da),url('/campus/arches.webp')}
+}
+
 /* Keep the campus photograph, but give the Home profile strip a light paper wash in light mode. */
 :root[data-theme=light] .home-fresh{background-color:var(--lime);background-image:linear-gradient(120deg,#f4efe6fa,#f4efe6df),url('/campus/steps.webp');color:var(--ink)}
 :root[data-theme=light] .home-fresh .section-head h2{color:var(--ink)}
