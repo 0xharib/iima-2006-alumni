@@ -61,8 +61,10 @@ const query = `WITH clues AS (
   SELECT json_extract(value,'$[0]') AS term, json_extract(value,'$[1]') AS weight FROM json_each(?)
 ), editorial AS (
   SELECT value AS id, CAST(key AS INTEGER) AS ordinal FROM json_each(?)
+), exclusions AS (
+  SELECT value AS post FROM json_each(?)
 ), post_metadata AS MATERIALIZED (
-  SELECT p.id,coalesce(a.title,nullif(substr(trim(p.body),1,85),''),'Campus memories') AS title,
+  SELECT p.id,p.author,coalesce(a.title,nullif(substr(trim(p.body),1,85),''),'Campus memories') AS title,
     CASE WHEN a.cover IS NULL THEN '' ELSE a.cover END AS cover, a.photo_order,
     (SELECT max(clue.weight+4) FROM clues clue WHERE ${weightIn('a.title')} OR ${weightIn('pt.title')}) AS strong,
     (SELECT max(clue.weight) FROM clues clue WHERE ${weightIn('substr(p.body,1,2000)')}) AS weak,
@@ -71,10 +73,11 @@ const query = `WITH clues AS (
       WHERE ma.post=p.id AND ma.kind='topic' AND t.hidden=0 AND t.redirect IS NULL) AS album_topic
   FROM posts p LEFT JOIN memory_albums a ON a.post=p.id LEFT JOIN topics pt ON pt.id=p.topic
   WHERE p.hidden=0 AND (p.topic IS NULL OR pt.hidden=0)
+    AND NOT EXISTS(SELECT 1 FROM exclusions ex WHERE ex.post=p.id)
 ), scored AS MATERIALIZED (
   SELECT u.id,u.caption,u.post,m.title,u.digest,
     u.id=m.cover AS is_cover,
-    ed.ordinal,
+    ed.ordinal, CAST(m.author AS TEXT)=? AS author_upload,
     CASE WHEN EXISTS(SELECT 1 FROM active_photo_tags pt WHERE pt.post=u.post
       AND pt.media='post/'||u.id AND pt.kind='person' AND pt.target=?
       AND NOT EXISTS(SELECT 1 FROM muted_subjects ms WHERE ms.post=u.post))
@@ -89,7 +92,9 @@ const query = `WITH clues AS (
     (m.photo_order IS NULL OR EXISTS(SELECT 1 FROM json_each(m.photo_order) ph WHERE ph.value=u.id))
 ), ranked AS (
   SELECT *,
-    CASE WHEN topic_score>0 AND has_author THEN 3 WHEN topic_score>0 THEN 2
+    -- Explicit editorial selection is also evidence that a self-submitted, self-tagged photo fits.
+    CASE WHEN author_upload AND has_author AND (topic_score>0 OR ordinal IS NOT NULL) THEN 4
+      WHEN topic_score>0 AND has_author THEN 3 WHEN topic_score>0 THEN 2
       WHEN ordinal IS NOT NULL THEN 1 ELSE 0 END AS relevance
   FROM scored WHERE topic_score>0 OR has_author OR ordinal IS NOT NULL
 ), diversified AS (
@@ -106,9 +111,11 @@ export async function literaryPhotos(all, article, {limit=6}={}) {
   if(!cap)return [];
   const clues=literaryTopics(article);
   const editorial=[...new Set(jsonArray(article.photos).filter(p=>typeof p==='string'&&p.length>0&&p.length<=128))].slice(0,35);
+  const excludedPosts=[...new Set(jsonArray(article.excludedPosts).filter(p=>typeof p==='string'&&p.length>0&&p.length<=128))].slice(0,100);
   const author=Number(article.author);
   if(!clues.length&&!editorial.length&&!Number.isSafeInteger(author))return [];
-  const rows=await all(query,JSON.stringify(clues),JSON.stringify(editorial),Number.isSafeInteger(author)?String(author):'');
+  const authorID=Number.isSafeInteger(author)&&author>0?String(author):'';
+  const rows=await all(query,JSON.stringify(clues),JSON.stringify(editorial),JSON.stringify(excludedPosts),authorID,authorID);
   const hasContext=rows.some(r=>r.relevance>=1);
   const candidates=rows.filter(r=>!hasContext||r.relevance>=1);
   const chosen=[], seen=new Set(), albumCounts=new Map();

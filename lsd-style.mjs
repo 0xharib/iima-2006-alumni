@@ -9,7 +9,9 @@ export const lsdCSS = `
 .lsd-teaser{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:clamp(.85rem,2.5vw,1.75rem);padding:clamp(1rem,2.7vw,1.6rem);margin:1rem 0 1.35rem;background:var(--tint);border:1px solid var(--line);border-left:4px solid var(--brick-fired);border-radius:var(--r)}
 .lsd-teaser h2{font-size:clamp(1.4rem,3.1vw,2.35rem);margin:.22rem 0 .35rem}.lsd-teaser p:not(.lsd-kicker){color:var(--muted)}
 .lsd-teaser-mark{font:850 clamp(1.7rem,4vw,2.65rem)/.86 var(--serif),Georgia,serif;letter-spacing:-.09em;color:var(--brick);border-right:1px solid var(--line);padding-right:clamp(.7rem,2vw,1.3rem)}
-.lsd-teaser-mark span{display:block;font:750 .78rem/1.15 var(--mono),monospace;letter-spacing:.1em;margin-top:.42rem}.lsd-teaser .lsd-action{font-weight:800;white-space:nowrap;color:var(--brick)}
+.lsd-teaser-mark svg{display:block;width:clamp(2.7rem,7vw,4.65rem);height:auto;overflow:visible;stroke-linecap:round;stroke-linejoin:round}
+.lsd-ink-scroll{fill:var(--paper);stroke:var(--brick);stroke-width:2.6}.lsd-ink-lines{fill:none;stroke:var(--muted);stroke-width:2.25}
+.lsd-ink-quill{fill:var(--ochre);stroke:var(--brick);stroke-width:2.25}.lsd-ink-shaft{fill:none;stroke:var(--ink);stroke-width:1.6}.lsd-teaser .lsd-action{font-weight:800;white-space:nowrap;color:var(--brick)}
 .lsd-breadcrumb{margin:0 0 1rem;font-size:.9rem;color:var(--muted)}
 /* A print-style issue header, followed by the cover story and the rest of the issue. */
 .lsd-issue-nav{display:flex;align-items:center;justify-content:space-between;gap:.75rem}
@@ -32,8 +34,9 @@ export const lsdCSS = `
 .lsd-cover-figure img{display:block;width:100%;height:100%;position:absolute;inset:0;object-fit:cover}
 .lsd-cover-figure figcaption{position:absolute;inset:auto .68rem .68rem .68rem;width:fit-content;max-width:calc(100% - 1.36rem);color:#fff;background:#211e1be8;padding:.36rem .65rem;font:650 .75rem/1.3 var(--sans),sans-serif}
 .lsd-cover-figure figcaption span{padding:0 .12rem}
-.lsd-cover-fallback{display:grid;grid-template-columns:auto auto auto;justify-content:center;align-content:center;align-items:center;gap:.1em;min-height:10rem;padding:1rem;color:var(--brick);background:repeating-linear-gradient(135deg,var(--tint),var(--tint) 10px,var(--brick-wash) 10px,var(--brick-wash) 11px);font:800 clamp(2.8rem,7vw,5rem)/1 var(--serif),Georgia,serif;letter-spacing:-.08em}
+.lsd-cover-fallback{position:relative;display:grid;grid-template-columns:auto auto auto;justify-content:center;align-content:center;align-items:center;gap:.1em;min-height:10rem;padding:1rem;color:var(--brick);background:repeating-linear-gradient(135deg,var(--tint),var(--tint) 10px,var(--brick-wash) 10px,var(--brick-wash) 11px);font:800 clamp(2.8rem,7vw,5rem)/1 var(--serif),Georgia,serif;letter-spacing:-.08em}
 .lsd-cover-fallback i{font-size:.7em}
+.lsd-cover-readers{position:absolute;z-index:1;top:.68rem;left:.68rem;max-width:calc(100% - 1.36rem);padding:.35rem .62rem;border-radius:2rem;color:#fff;background:#211e1bed;font:800 .78rem/1.25 var(--sans),sans-serif;letter-spacing:.015em}
 .lsd-story-featured .lsd-cover-figure{min-height:clamp(18rem,36vw,30rem)}
 .lsd-story-copy .lsd-kicker b{margin:0 .2em;color:var(--muted)}
 .lsd-story h3{font-size:clamp(1.65rem,3.75vw,3.9rem);overflow-wrap:anywhere}
@@ -74,6 +77,7 @@ export const lsdCSS = `
 .lsd-profile .lsd-kicker{margin-bottom:.35rem}.lsd-profile ul{margin-bottom:0;padding-left:1.1rem}
 .lsd-editor .lsd-form,.lsd-editor .lsd-submissions{max-width:44rem;margin:1.25rem auto 0}
 .lsd-editor .lsd-form{display:grid;gap:.8rem}
+.lsd-editor .lsd-writing-rule{padding:.6rem .85rem;border-left:3px solid var(--brick);background:var(--tint)}
 .lsd-editor .lsd-form label{display:grid;gap:.32rem;font-weight:700}
 .lsd-editor .lsd-form :is(input:not([type=checkbox]),textarea,select){display:block;width:100%;min-width:0;max-width:100%;box-sizing:border-box;padding:.58rem .68rem;color:var(--ink);background:var(--tile);border:1px solid var(--concrete);border-radius:var(--r-sm);font:inherit;font-weight:450}
 .lsd-editor .lsd-form textarea{min-height:10rem;resize:vertical}

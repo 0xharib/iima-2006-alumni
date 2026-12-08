@@ -195,6 +195,11 @@ export const siteCSS = `
   @media(max-width:600px){.directory-controls{grid-template-columns:1fr 1fr}.directory-controls label:first-child{grid-column:1/-1}}
   ${tnCSS}
   ${lsdCSS}
+  .alumni-home :is(.tn-studio-teaser,.lsd-teaser){position:relative;isolation:isolate;cursor:pointer}
+  .alumni-home :is(.tn-tease-btn,.lsd-teaser .lsd-action){position:static}
+  .alumni-home :is(.tn-tease-btn,.lsd-teaser .lsd-action)::after{content:"";position:absolute;inset:0;z-index:2}
+  .alumni-home :is(.tn-studio-teaser,.lsd-teaser):focus-within{outline:2px solid var(--brick-fired);outline-offset:3px}
+
   ${mobileNavCSS}
   ${memorialCSS}
   .profile-picture-editor{display:flex;align-items:center;gap:1rem}.profile-picture-editor [data-portrait-preview]{width:92px;flex:0 0 92px;aspect-ratio:1}.profile-picture-editor [data-portrait-preview] img,.profile-picture-editor [data-portrait-preview] .initials{width:100%;height:100%;aspect-ratio:1;border-radius:50%;object-fit:cover;background:var(--tint);display:grid;place-items:center;font-size:1.7rem}.profile-photo-change{display:block;margin:.5rem 0}.profile-picture-editor p{margin:0 0 .5rem}.profile-picture-editor input{max-width:100%}@media(max-width:420px){.profile-picture-editor{align-items:flex-start}.profile-picture-editor [data-portrait-preview]{width:70px;flex-basis:70px}}

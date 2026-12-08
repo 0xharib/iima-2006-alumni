@@ -29,7 +29,9 @@ test('LSD home entry, hub, manuscripts, authors and archive honor existing visib
   assert.equal(guest.status,303);
   assert.match(guest.headers.get('location'),/^\/signin\?next=/);
   assert.doesNotMatch(await body(await call('/')),/Read the journal|Here is the opening/);
-  assert.match(await body(await call('/',user)),/href="\/lsd" class="lsd-action">Read the journal/);
+  const home=await body(await call('/',user));
+  assert.match(home,/href="\/lsd" class="lsd-action">Read the journal/);
+  assert.match(home,/lsd-ink-scroll[\s\S]*lsd-ink-quill/);
   const hub=await body(await call('/lsd',user));
   assert.match(hub,/Literary Symposium Desk/);
   assert.match(hub,/Old Buildings &amp; New Stories/);
@@ -37,6 +39,7 @@ test('LSD home entry, hub, manuscripts, authors and archive honor existing visib
   assert.doesNotMatch(hub,/Unlisted issue|Here is the opening/);
   assert.match(hub,/href="\/lsd\/contribute"/);
   assert.match(hub,/href="\/lsd\/review"/);
+  assert.match(hub,/Read by 0 Alums/);
   const tally=()=>sqlite.prepare("SELECT count(*) AS n FROM literary_reads WHERE slug='first'").get().n;
   assert.equal((await call('/lsd/first',user,null,{'Sec-Purpose':'prefetch'})).status,200);
   assert.equal(tally(),0);
@@ -46,9 +49,10 @@ test('LSD home entry, hub, manuscripts, authors and archive honor existing visib
   assert.match(story.headers.get('cache-control'),/private, no-store/);
   const article=await body(story);
   assert.match(article,/rel="author" href="\/people\/2"/);
-  assert.match(article,/1 unique open\b/);
-  assert.match(await body(await call('/lsd/first',user)),/1 unique open\b/);
+  assert.match(article,/1 Reader\b/);
+  assert.match(await body(await call('/lsd/first',user)),/1 Reader\b/);
   assert.equal(tally(),1);
+  assert.match(await body(await call('/lsd',user)),/Read by 1 Alum<\//);
   assert.match(article,/Here is the opening[\s\S]*Line one\.\nLine two\./);
   assert.match(article,/&lt;script&gt;not markup&lt;\/script&gt;/);
   assert.match(article,/Related memories[\s\S]*\/media\/post\/old-campus[\s\S]*Campus Life/);
@@ -68,7 +72,7 @@ test('LSD home entry, hub, manuscripts, authors and archive honor existing visib
   }
   assert.equal(tally(),1);
   sqlite.exec("INSERT INTO literary_reviewers VALUES(2)");
-  assert.match(await body(await call('/lsd/first',author)),/2 unique opens/);
+  assert.match(await body(await call('/lsd/first',author)),/2 Readers/);
   assert.equal(tally(),2);
   sqlite.exec("UPDATE literary_access SET audience='members' WHERE id=1");
   assert.equal((await call('/lsd/first',otherAdmin)).status,404);
@@ -82,7 +86,10 @@ test('submission through the site stays private until editor approval and then e
   const {sqlite,call,session}=fixture();
   sqlite.exec("INSERT INTO literary_reviewers VALUES(1),(2)");
   const [editor,writer]=await Promise.all([session(1,'caa1'),session(2,'caa2')]);
-  assert.match(await body(await call('/lsd/contribute',writer)),/Contribute your writing/);
+  const formPage=await body(await call('/lsd/contribute',writer));
+  assert.match(formPage,/Contribute your writing/);
+  assert.match(formPage,/One rule: no AI/);
+  assert.match(formPage,/I wrote this piece myself, without AI/);
   const saved=await call('/lsd/contribute',writer,{
     title:'The old courtyard',deck:'An afternoon on campus',body:'We walked slowly across campus.',consent:'1',author:'1'
   });

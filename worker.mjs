@@ -875,7 +875,8 @@ async function route(req, env, record, setViewer, ctx) {
     const cover=`(SELECT json_object('id',u.id,'caption',u.caption,'post',p.id,'title',coalesce(ma.title,'Campus memories'))
       FROM json_each(a.photos) j JOIN active_uploads u ON u.id=j.value JOIN posts p ON p.id=u.post
       LEFT JOIN memory_albums ma ON ma.post=p.id WHERE ${postVisible}
-      AND u.type IN ('image/jpeg','image/png','image/webp') ORDER BY CAST(j.key AS INTEGER) LIMIT 1)`;
+      AND u.type IN ('image/jpeg','image/png','image/webp')
+      AND NOT EXISTS(SELECT 1 FROM literary_photo_exclusions le WHERE le.slug=a.slug AND le.post=p.id) ORDER BY CAST(j.key AS INTEGER) LIMIT 1)`;
     const entries=(await all(`SELECT a.slug,a.author,a.title,a.deck,a.category,r.name,r.nickname,${portrait} AS portrait,
       (SELECT count(*) FROM literary_reads lr WHERE lr.slug=a.slug) AS readerCount, ${cover} AS cover_json
       ${base} ORDER BY a.position,a.slug`,+pilot,me)).map(row=>({...row,cover:row.cover_json?JSON.parse(row.cover_json):null}));
@@ -886,7 +887,9 @@ async function route(req, env, record, setViewer, ctx) {
     }
     const summary=entries.find(a=>a.slug===slug);
     if(!summary)return missing();
-    const copy=await one(`SELECT body,photos FROM literary_articles a WHERE a.slug=? AND ${literaryVisible}`,slug,me);
+    const copy=await one(`SELECT a.body,a.photos,
+      (SELECT json_group_array(post) FROM literary_photo_exclusions WHERE slug=a.slug) AS excludedPosts
+      FROM literary_articles a WHERE a.slug=? AND ${literaryVisible}`,slug,me);
     if(!copy)return missing();
     const article={...summary,...copy};
     const photos=await literaryPhotos(all,article);
