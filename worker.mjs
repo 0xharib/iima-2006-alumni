@@ -193,6 +193,23 @@ async function route(req, env, record, setViewer, ctx) {
   const notificationVisible=`(n.sample=1 OR n.kind IN ('catchup_request','catchup_accepted') OR (p.id IS NOT NULL AND ${postVisible}
     AND (n.kind<>'comment' OR EXISTS(SELECT 1 FROM comments c WHERE 'comment-'||c.id=n.anchor AND c.post=p.id AND c.hidden=0))))`;
   const notificationFrom='FROM notifications n LEFT JOIN posts p ON p.id=n.post';
+  // Preview entries keep published=0, so older releases cannot expose them after a rollback.
+  const literaryVisible=`EXISTS(SELECT 1 FROM literary_access s WHERE s.id=1
+    AND ((s.audience='members' AND a.published=1) OR (s.audience='reviewers'
+      AND EXISTS(SELECT 1 FROM literary_reviewers WHERE member=?)
+      AND EXISTS(SELECT 1 FROM literary_review_articles ra WHERE ra.slug=a.slug))))`;
+  const tnRoute=path==='/tnite'||path==='/tnite/organizer'||path==='/tnite/organizer/leaders'||path==='/tnite/volunteer'||path==='/tnite/support'||path==='/tnite/volunteers'||path==='/tnite/studio'||path==='/tnite/preview'||path==='/admin/reunion-performances'||path==='/reunion/performances';
+  let tniteState,featureNav;
+  const loadTniteState=()=>tniteState ||= one(`SELECT ${tnRoute?'live,draft,revision':'live'},
+    EXISTS(SELECT 1 FROM tnite_reviewers) AS review_only,
+    EXISTS(SELECT 1 FROM tnite_reviewers r JOIN tnite_editors e ON e.member=r.member WHERE r.member=?) AS can_review
+    FROM tnite_state WHERE id=1`,member.id);
+  const publishedTnite=state=>state?.live&&!state.review_only?JSON.parse(state.live):null;
+  // One request-scoped access check for both navigation and the Home feature cards.
+  const loadFeatureNav=()=>featureNav ||= Promise.all([
+    one(`SELECT 1 AS ready FROM literary_articles a WHERE ${literaryVisible} LIMIT 1`,member.id),
+    loadTniteState()
+  ]).then(([literary,state])=>({lsd:!!literary,tnite:!!(publishedTnite(state)||state?.can_review)}));
   // Page chrome (header avatar and unread count) is loaded only when an HTML page is rendered for a
   // signed-in GET. JSON panels, fragments and action endpoints never pay for it.
   let chrome;
@@ -201,8 +218,9 @@ async function route(req, env, record, setViewer, ctx) {
     one(`SELECT count(*) AS total ${notificationFrom} WHERE n.recipient=? AND n.is_read=0 AND ${notificationVisible}`,member.id)
   ]).then(([profile,unread])=>{member.portrait=profile?.portrait;member.unread=unread.total;});
   async function renderPage(title,body,who,options) {
-    if (who && who===member && !post) await loadChrome();
-    return render(title,body,who,options);
+    if (!who || who!==member) return render(title,body,who,options);
+    const [features]=await Promise.all([loadFeatureNav(),!post&&loadChrome()]);
+    return render(title,body,who,{...options,features});
   }
   const show = (title,body) => renderPage(title,body,member);
   const data = () => req.formData();
@@ -331,7 +349,10 @@ async function route(req, env, record, setViewer, ctx) {
     return object?new Response(object.body,{headers:{'Content-Type':'image/jpeg','Cache-Control':'private, max-age=3600'}}):missing();
   }
   // Browser navigations ask for HTML: start the chrome queries alongside the page's own queries.
-  if (!post && /text\/html/.test(req.headers.get('Accept')||'') && u.searchParams.get('fragment')!=='1') loadChrome().catch(()=>{});
+  if (!post && /text\/html/.test(req.headers.get('Accept')||'') && u.searchParams.get('fragment')!=='1') {
+    loadChrome().catch(()=>{});
+    loadFeatureNav().catch(()=>{});
+  }
   if (path==='/preview' && !post) {
     if (env.PREVIEW_LABEL) return redirect('/');
     if (member.role!=='admin') return new Response('Preview access is limited to batch admins.',{status:403});
@@ -611,12 +632,8 @@ async function route(req, env, record, setViewer, ctx) {
       ...['Chaos','Confluence'].filter(label=>label.toLowerCase().includes(q.toLowerCase())).map(label=>({label,category:'Events',value:'new-event:'+label}))];
     return json([...people,...topics,...suggestions.filter(x=>!topics.some(t=>t.label.toLowerCase()===x.label.toLowerCase()))]);
   }
-  const tnRoute=path==='/tnite'||path==='/tnite/organizer'||path==='/tnite/organizer/leaders'||path==='/tnite/volunteer'||path==='/tnite/support'||path==='/tnite/volunteers'||path==='/tnite/studio'||path==='/tnite/preview'||path==='/admin/reunion-performances'||path==='/reunion/performances';
-  const tnState=tnRoute||path==='/'||path==='/reunion'?await one(`SELECT live,draft,revision,
-    EXISTS(SELECT 1 FROM tnite_reviewers) AS review_only,
-    EXISTS(SELECT 1 FROM tnite_reviewers r JOIN tnite_editors e ON e.member=r.member WHERE r.member=?) AS can_review
-    FROM tnite_state WHERE id=1`,me):null;
-  const live=tnState?.live&&!tnState.review_only?JSON.parse(tnState.live):null;
+  const tnState=tnRoute||path==='/reunion'?await loadTniteState():null;
+  const live=publishedTnite(tnState);
   const tnEnabled=!!live;
   const ownSection=async()=> (await one("SELECT section FROM roster_sections WHERE member=? AND section IN ('A','B','C','D')",me))?.section||'';
   const editor=async()=>!!await one('SELECT member FROM tnite_editors WHERE member=?',me);
@@ -725,10 +742,10 @@ async function route(req, env, record, setViewer, ctx) {
       const choices=await catalog(all);
       const section=await ownSection();
       const build=await renderEdition(settings(tnState.draft,choices.photos),choices,section,true,true,true);
-      return renderPage('T-NITE Wars',build,member,{home:true,active:'/reunion'});
+      return renderPage('T-NITE Wars',build,member,{home:true,active:'/tnite'});
     }
     if(!live)return missing();
-    return renderPage('T-NITE Wars',await renderEdition(live,await catalog(all),await ownSection(),false),member,{home:true,active:'/reunion'});
+    return renderPage('T-NITE Wars',await renderEdition(live,await catalog(all),await ownSection(),false),member,{home:true,active:'/tnite'});
   }
   if(path==='/tnite/support'){
     if(!post||!live&&!tnState?.can_review)return missing();
@@ -855,11 +872,6 @@ async function route(req, env, record, setViewer, ctx) {
     });
     return show('T-NITE volunteer roster',page.tniteVolunteers(entries));
   }
-  // Preview entries keep published=0, so older releases cannot expose them after a rollback.
-  const literaryVisible=`EXISTS(SELECT 1 FROM literary_access s WHERE s.id=1
-    AND ((s.audience='members' AND a.published=1) OR (s.audience='reviewers'
-      AND EXISTS(SELECT 1 FROM literary_reviewers WHERE member=?)
-      AND EXISTS(SELECT 1 FROM literary_review_articles ra WHERE ra.slug=a.slug))))`;
   // In review, an author can open their own approved story directly, without access to the issue.
   const literaryAuthorPreview=`(a.author=? AND EXISTS(SELECT 1 FROM literary_access WHERE id=1 AND audience='reviewers')
     AND EXISTS(SELECT 1 FROM literary_review_articles ra WHERE ra.slug=a.slug))`;
@@ -903,7 +915,7 @@ async function route(req, env, record, setViewer, ctx) {
       if(!entries.length)return missing();
       const canReview=!!await one(`SELECT 1 AS allowed WHERE EXISTS(SELECT 1 FROM literary_reviewers WHERE member=?)
         OR (?=1 AND EXISTS(SELECT 1 FROM literary_access WHERE id=1 AND audience='members'))`,me,+admin);
-      return renderPage('Literary Symposium Desk',literaryDesk(entries,{canReview}),member,{home:true,active:'/'});
+      return renderPage('Literary Symposium Desk',literaryDesk(entries,{canReview}),member,{home:true,active:'/lsd'});
     }
     const summary=await one(`SELECT ${fields},a.body,a.photos,meta.links,
       (json_array_length(a.photos)>0 AND NOT EXISTS(
@@ -946,12 +958,11 @@ async function route(req, env, record, setViewer, ctx) {
       article.readerCount=(await one('SELECT count(*) AS readers FROM literary_reads WHERE slug=?',slug)).readers;
     }
     const next=entries.length>1?entries[(entries.findIndex(row=>row.slug===slug)+1)%entries.length]:null;
-    return renderPage(summary.title,literaryArticle(article,photos,next),member,{home:true,active:'/'});
+    return renderPage(summary.title,literaryArticle(article,photos,next),member,{home:true,active:summary.inIssue?'/lsd':'/'});
   }
   if (path==='/') {
-    const [{rows,next},meet,unlock,fresh,hasLiterary] = await Promise.all([feed(9),meetSummary(),whatsappCompletion(),freshProfiles(),one(`SELECT 1 AS ready FROM literary_articles a WHERE ${literaryVisible} LIMIT 1`,me)]);
-    const tnHome=tnEnabled||tnState?.can_review?teaser():'';
-    return renderPage('Kal • Aaj • Aur Kal',page.home(rows,next,id(),me,meet,unlock,fresh,await faceNudge(env,me),!!await one("SELECT id FROM roster WHERE lower(trim(name))='sachin kumar suman'"),tnHome,hasLiterary?literaryTeaser():''),member,{home:true,active:'/'});
+    const [{rows,next},meet,unlock,fresh,features] = await Promise.all([feed(9),meetSummary(),whatsappCompletion(),freshProfiles(),loadFeatureNav()]);
+    return renderPage('Kal • Aaj • Aur Kal',page.home(rows,next,id(),me,meet,unlock,fresh,await faceNudge(env,me),!!await one("SELECT id FROM roster WHERE lower(trim(name))='sachin kumar suman'"),features.tnite?teaser():'',features.lsd?literaryTeaser():''),member,{home:true,active:'/'});
   }
   if (tnEnabled && path==='/admin/reunion-performances' && !post) {
     const lead=await leadSection();

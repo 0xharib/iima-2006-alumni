@@ -18,8 +18,8 @@ const changes=result=>result?.meta?.changes??result?.changes??0;
 
 function screen(article,cover,links,saved,offlineAdded){
   return `<div class="lsd lsd-reading lsd-editor">
-    <nav class="lsd-breadcrumb" aria-label="Breadcrumb"><a href="${queue}">← Back to editorial queue</a></nav>
-    <section class="lsd-article"><header class="lsd-article-head"><p class="lsd-kicker">LSD · Editorial queue</p>
+    <nav class="lsd-breadcrumb" aria-label="Breadcrumb"><a href="${queue}">← Back to Editors Area</a></nav>
+    <section class="lsd-article"><header class="lsd-article-head"><p class="lsd-kicker">LSD · Editors Area</p>
       <h1>Edit pending piece</h1><p class="lsd-deck">By ${e(article.author_name)}</p></header>
       <div class="lsd-prose">
         ${offlineAdded?'<p role="status"><strong>Offline submission added.</strong> Nothing has been published.</p>':
@@ -36,6 +36,13 @@ function screen(article,cover,links,saved,offlineAdded){
             <button name="action" value="publish" type="submit">Publish</button></div>
           <a href="${queue}">Cancel</a>
         </form>
+        <details class="lsd-delete"><summary>Delete submission</summary>
+          <p>Remove this submission from the Editors Area without publishing it?</p>
+          <form method="post" action="${queue}">
+            ${field('entry',article.id)}${field('revision',article.revision)}${field('action','delete-submission')}
+            <button type="submit">Confirm delete submission</button>
+          </form>
+        </details>
       </div>
     </section>
   </div>`;
@@ -58,10 +65,18 @@ export async function literaryPendingEditor({entry,action=null,fields=null,me,db
     const [cover,links]=await Promise.all([findLiteraryCover(one,pending.cover_id),readMemoryLinks(all,savedLinks)]);
     return show('Edit pending piece',screen(pending,cover,links,fields?.get('saved')==='1',!!pending.entered_by_name&&fields?.get('offline-added')==='1'));
   }
-  if(!['save','publish','approve'].includes(action)||!fields)return invalid('Choose Save changes or Publish.');
+  if(!['save','publish','approve','delete-submission'].includes(action)||!fields)return invalid('Choose Save changes or Publish.');
   const legacy=action==='approve'&&[...fields.keys()].every(key=>key==='entry'||key==='action');
   const revision=legacy?pending.revision:fields.get('revision');
   if(revision===null||revision.length>100||revision!==pending.revision)return stale();
+
+  if(action==='delete-submission'){
+    const removed=await one(`UPDATE literary_submissions SET state='archived',reviewer=?,reviewed=?
+       WHERE id=? AND state='pending' AND ${editorAcl}
+       AND coalesce((SELECT v.revision FROM literary_pending_revisions v WHERE v.submission=?),'')=?
+       RETURNING id`,me,Date.now(),entry,me,entry,revision);
+    return removed?redirect(queue+'?deleted=submission'):stale();
+  }
 
   const title=legacy?pending.title:(fields.get('title')||'').trim();
   const deck=legacy?pending.deck:(fields.get('deck')||'').trim();

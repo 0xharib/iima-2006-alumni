@@ -3,10 +3,17 @@ const destinations=[['/','Home','⌂'],['/memories','Memories','▧'],['/people'
 const secondary=[['/photos-of-you','Photos of you'],['/remembering-sachin','In Memoriam · Sachin'],['/wa/','WhatsApp Insights']];
 const paths={Home:'M3 10 12 3l9 7v11h-6v-7H9v7H3z',Memories:'M3 4h18v16H3z M3 16l6-6 5 5 3-3 4 4 M16 8h.1',Classmates:'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M22 21v-2a4 4 0 0 0-4-4 M16 3a4 4 0 0 1 0 8',Reunion:'M3 5h18v16H3z M3 10h18 M7 3v4 M17 3v4',More:'M3 6h18 M3 12h18 M3 18h18'};
 const icon=label=>`<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[label]}"/></svg>`;
-const links=(current,mobile=false)=>destinations.map(([href,label])=>`<a href="${href}"${href===current?' aria-current="page"':''}>${mobile?icon(label)+'<span>'+label+'</span>':label}</a>`).join('');
-const menu=(current,mobile)=>`<details class="nav-more"><summary${secondary.some(([href])=>href===current)?' aria-current="page"':''}>${mobile?icon('More'):''}<span>More</span></summary><div class="nav-more-panel"><strong>Explore our batch</strong>${secondary.map(([href,label])=>`<a href="${href}"${href===current?' aria-current="page"':''}>${label}</a>`).join('')}</div></details>`;
-export const navigationLinks=current=>links(current)+secondary.map(([href,label])=>`<a class="nav-desktop-extra" href="${href}"${href===current?' aria-current="page"':''}>${href==='/remembering-sachin'?'In Memoriam':label}</a>`).join('')+menu(current,false);
-export const mobileNavigation=current=>`<nav class="app-bottom-nav" aria-label="Mobile navigation">${links(current,true)}${menu(current,true)}</nav>`;
+const featured=({lsd=false,tnite=false}={})=>[
+  ...(lsd?[['/lsd','LSD']]:[]),...(tnite?[['/tnite','T-NITE Wars']]:[])
+];
+const currentPage=(href,current)=>href===current?' aria-current="page"':'';
+const links=(current,mobile=false)=>destinations.map(([href,label])=>`<a href="${href}"${currentPage(href,current)}>${mobile?icon(label)+'<span>'+label+'</span>':label}</a>`).join('');
+const menu=(current,mobile,items=secondary)=>`<details class="nav-more"><summary${items.some(([href])=>href===current)?' aria-current="page"':''}>${mobile?icon('More'):''}<span>More</span></summary><div class="nav-more-panel"><strong>Explore our batch</strong>${items.map(([href,label])=>`<a href="${href}"${currentPage(href,current)}>${label}</a>`).join('')}</div></details>`;
+export const navigationLinks=(current,features)=>links(current)
+  +featured(features).map(([href,label])=>`<a class="nav-feature" href="${href}"${currentPage(href,current)}>${label}</a>`).join('')
+  +secondary.map(([href,label])=>`<a class="nav-desktop-extra" href="${href}"${currentPage(href,current)}>${href==='/remembering-sachin'?'In Memoriam':label}</a>`).join('')
+  +menu(current,false);
+export const mobileNavigation=(current,features)=>`<nav class="app-bottom-nav" aria-label="Mobile navigation">${links(current,true)}${menu(current,true,[...featured(features),...secondary])}</nav>`;
 export const mobileNavCSS=String.raw`
 body>nav.app-bottom-nav{display:none}
 .nav-more{position:relative;margin:0}
@@ -25,6 +32,11 @@ body>nav.app-bottom-nav{display:none}
  .member-site .desktop-menu>.nav-more{display:none}
 }
 .desktop-menu>.nav-more>summary{padding:.45rem .7rem;font:600 .88rem var(--sans)}
+@media (min-width:651px) and (max-width:820px){
+ .member-site .mast:has(.nav-feature) .wm-class{display:none}
+ .member-site .desktop-menu:has(.nav-feature)>a,
+ .member-site .desktop-menu:has(.nav-feature)>.nav-more>summary{padding-inline:.45rem;white-space:nowrap}
+}
 @media(max-width:650px){
  body.has-mobile-nav{padding-bottom:calc(66px + env(safe-area-inset-bottom,0px))}
  .member-site .desktop-menu,.member-site .mobile-menu{display:none}

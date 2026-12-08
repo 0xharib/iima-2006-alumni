@@ -81,6 +81,14 @@ export const lsdCSS = `
 .lsd-editor .lsd-writing-rule{padding:.6rem .85rem;border-left:3px solid var(--brick);background:var(--tint)}
 .lsd-editor .lsd-form label{display:grid;gap:.32rem;font-weight:700}
 .lsd-editor .lsd-form :is(input:not([type=checkbox]),textarea,select){display:block;width:100%;min-width:0;max-width:100%;box-sizing:border-box;padding:.58rem .68rem;color:var(--ink);background:var(--tile);border:1px solid var(--concrete);border-radius:var(--r-sm);font:inherit;font-weight:450}
+.lsd-delete{border-top:1px solid var(--line);margin-top:1.6rem;padding:.9rem 0}
+.lsd-delete summary{cursor:pointer;color:var(--brick);font:750 .9rem var(--sans)}
+.lsd-editor .lsd-delete p{margin:.55rem 0;font:inherit}
+.lsd .lsd-editors-button{background:var(--paper);color:var(--brick);border-color:var(--brick)}
+.lsd-offline-controls{display:flex;align-items:center;flex-wrap:wrap;gap:.6rem}
+.lsd-pending-list{padding-top:.9rem;border-top:1px solid var(--line)}
+.lsd-pending-list h2{margin-bottom:.45rem}
+.lsd-pending-label{color:var(--brick);font-weight:700}
 .lsd-offline-action{display:inline-block;margin:.4rem 0 1rem}
 .lsd-offline-author{display:grid;gap:.45rem}
 .lsd-editor .lsd-offline-author [hidden]{display:none}

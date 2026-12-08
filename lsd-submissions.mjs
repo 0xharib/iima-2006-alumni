@@ -182,9 +182,8 @@ const offlineAuthorScript=String.raw`(()=>{
   });
 })();`;
 function offlinePage(authors){
-  return screen('Editorial queue','Add offline submission','Enter a piece the author shared with you. It will stay in the queue until an editor publishes it.',`
+  return screen('Editors Area','Add offline submission','Enter a piece the author shared with you. Publish it now, or save a draft for later.',`
     <form class="lsd-form" method="post" action="${review}">
-      <input type="hidden" name="action" value="create-offline">
       <div class="lsd-offline-author" data-offline-author>
         <label data-offline-author-filter hidden>Find a classmate<input type="search" maxlength="80" autocomplete="off" placeholder="Name or nickname"></label>
         <label>Author<select name="author" required>
@@ -198,7 +197,11 @@ function offlinePage(authors){
       ${coverPicker()}
       ${storyMemoryPicker()}
       <label class="lsd-consent"><input type="checkbox" name="consent" value="1" required> The author wrote this without AI and gave permission to share it in LSD under their name.</label>
-      <div><button type="submit">Add to editorial queue</button> <a href="${review}">Cancel</a></div>
+      <div class="lsd-offline-controls">
+        <button type="submit" name="action" value="publish-offline">Publish</button>
+        <button type="submit" name="action" value="create-offline">Save draft</button>
+        <a href="${review}">Cancel</a>
+      </div>
     </form><script src="${review}?offline-author-js=1" defer></script>`);
 }
 function contributePage(entries,submitted) {
@@ -217,8 +220,17 @@ function contributePage(entries,submitted) {
     ${entries.length?`<h2>Your submissions</h2><ul class="lsd-submissions">${entries.map(s=>`<li><strong>${e(s.title)}</strong> <small>${e(status[s.state])}</small></li>`).join('')}</ul>`:''}`);
 }
 function reviewPage(entries,flash='') {
-  const queue=entries.length?`<ul class="lsd-submissions">${entries.map(s=>`<li><a href="${review}?entry=${encodeURIComponent(s.id)}">${e(s.title)}</a> <small>by ${e(s.name)}</small></li>`).join('')}</ul>`:'<p>No pieces are waiting.</p>';
-  return screen('For editors','Editorial queue','Review and edit submissions before publishing them to LSD.',`${flash?`<p role="status">${e(flash)}</p>`:''}<a class="lsd-submit-link lsd-offline-action" href="${offlinePath}">Add offline submission</a>${queue}`);
+  const queue=entries.length?`<ul class="lsd-submissions">${entries.map(s=>`<li>
+    <div><a href="${review}?entry=${encodeURIComponent(s.id)}">${e(s.title)}</a> <small>by ${e(s.name)}</small></div>
+    <small class="lsd-pending-label">Not published</small></li>`).join('')}</ul>`:'<p>No articles are waiting for review.</p>';
+  return screen('Literary Symposium Desk','Editors Area','Manage submissions and publish pieces to LSD.',`
+    ${flash?`<p role="status">${e(flash)}</p>`:''}
+    <a class="lsd-submit-link lsd-offline-action" href="${offlinePath}">Add offline submission</a>
+    <section class="lsd-pending-list" aria-labelledby="lsd-pending-heading">
+      <h2 id="lsd-pending-heading">Articles pending review or publish</h2>
+      <p>Open a piece to review, edit, or publish it. Nothing on this list is published.</p>
+      ${queue}
+    </section>`);
 }
 export async function literaryActions({path,post,req,me,db,one,all,sql,show,redirect,missing,invalid,editor,accessible}) {
   if(![contribute,review,coverSearch,coverScript].includes(path))return undefined;
@@ -248,15 +260,17 @@ export async function literaryActions({path,post,req,me,db,one,all,sql,show,redi
     }
     const entries=await all(`SELECT sub.id,sub.title,r.name FROM literary_submissions sub JOIN roster r ON r.id=sub.author
       WHERE sub.state='pending' AND ${reviewer} ORDER BY sub.submitted,sub.id LIMIT 40`,me);
-    const flash=url.searchParams.get('published')==='1'?'Story published.':url.searchParams.get('reviewed')==='1'?'Review saved.':'';
-    return show('Editorial queue',reviewPage(entries,flash));
+    const deleted=url.searchParams.get('deleted');
+    const flash=deleted==='story'?'Story deleted from LSD.':deleted==='submission'?'Submission deleted from the Editors Area.':url.searchParams.get('published')==='1'?'Story published.':url.searchParams.get('reviewed')==='1'?'Review saved.':'';
+    return show('Editors Area',reviewPage(entries,flash));
   }
 
   if (!/^application\/x-www-form-urlencoded(?:;|$)/i.test(req.headers.get('Content-Type')||''))return invalid('Use the writing form on this site.');
   const form=await readForm(req);
   if(!form)return invalid('This submission is too large.');
   const get=(name)=>typeof form.get(name)==='string'?form.get(name):'';
-  const offline=reviewPath&&get('action')==='create-offline';
+  const publishOffline=reviewPath&&get('action')==='publish-offline';
+  const offline=publishOffline||reviewPath&&get('action')==='create-offline';
   if(!reviewPath||offline){
     const title=get('title').trim(), deck=get('deck').trim();
     const draft=get('body').replace(/\r\n?/g,'\n').trim();
@@ -272,7 +286,7 @@ export async function literaryActions({path,post,req,me,db,one,all,sql,show,redi
     if(cover&&!validCover(cover))return invalid('Choose a cover from Memories or leave it blank.');
     const {ids:links,error:linksError}=await checkMemoryLinks(all,get('memory_links'));
     if(linksError)return invalid(linksError);
-    const id=crypto.randomUUID(), linkData=JSON.stringify(links);
+    const id=crypto.randomUUID(), linkData=JSON.stringify(links), slug='writing-'+id;
     const result=await db.batch([
       sql(`INSERT INTO literary_submissions(id,author,title,deck,body,submitted)
         SELECT ?,?,?,?,?,? WHERE ${offline?`${reviewer} AND EXISTS(SELECT 1 ${availableAuthors} AND r.id=?)`:access}
@@ -282,9 +296,20 @@ export async function literaryActions({path,post,req,me,db,one,all,sql,show,redi
         id,author,title,deck,JSON.stringify(paragraphs),Date.now(),me,...(offline?[author]:[]),author,cover,cover,linkData,links.length),
       sql(`INSERT INTO literary_submission_links(submission,links) SELECT id,? FROM literary_submissions WHERE id=?`,linkData,id),
       ...(offline?[sql(`INSERT INTO literary_offline_intake(submission,entered_by) SELECT id,? FROM literary_submissions WHERE id=?`,me,id)]:[]),
-      ...(cover?[sql(`INSERT INTO literary_submission_covers(submission,photo) SELECT id,? FROM literary_submissions WHERE id=?`,cover,id)]:[])
+      ...(cover?[sql(`INSERT INTO literary_submission_covers(submission,photo) SELECT id,? FROM literary_submissions WHERE id=?`,cover,id)]:[]),
+      ...(publishOffline?[
+        sql(`INSERT INTO literary_articles(slug,author,title,deck,category,body,photos,position,published)
+          SELECT ?,author,title,deck,'Contributed writing',body,'[]',(SELECT COALESCE(MAX(position),0)+1 FROM literary_articles),
+            EXISTS(SELECT 1 FROM literary_access WHERE id=1 AND audience='members')
+          FROM literary_submissions WHERE id=? AND state='pending'`,slug,id),
+        sql(`INSERT INTO literary_review_articles(slug) SELECT slug FROM literary_articles WHERE slug=?`,slug),
+        sql(`INSERT INTO literary_story_metadata(slug,links,cover)
+          SELECT slug,?,? FROM literary_articles WHERE slug=?`,linkData,cover||null,slug),
+        sql(`UPDATE literary_submissions SET state='accepted',reviewer=?,reviewed=?,article_slug=?
+          WHERE id=? AND EXISTS(SELECT 1 FROM literary_articles WHERE slug=?)`,me,Date.now(),slug,id,slug)
+      ]:[])
     ]);
-    if((result[1]?.meta?.changes ?? result[1]?.changes ?? 0)>0)return redirect(offline?review+'?entry='+encodeURIComponent(id)+'&offline-added=1':contribute+'?submitted=1');
+    if((result[1]?.meta?.changes ?? result[1]?.changes ?? 0)>0)return redirect(publishOffline?'/lsd/'+encodeURIComponent(slug):offline?review+'?entry='+encodeURIComponent(id)+'&offline-added=1':contribute+'?submitted=1');
     if(cover&&!await findLiteraryCover(one,cover))return invalid('That cover is no longer available. Choose another or send without a cover.');
     if(links.length && (await readMemoryLinks(all,links)).length!==links.length)
       return invalid('One or more Memories links is no longer available. Remove it and try again.');
@@ -292,7 +317,7 @@ export async function literaryActions({path,post,req,me,db,one,all,sql,show,redi
   }
 
   const entry=get('entry'), action=get('action');
-  if(!validId(entry)||!['approve','archive','save','publish'].includes(action))return invalid('Choose a pending piece and a review action.');
+  if(!validId(entry)||!['approve','archive','save','publish','delete-submission'].includes(action))return invalid('Choose a pending piece and a review action.');
   if(action==='archive'){
     const closed=await one(`UPDATE literary_submissions SET state='archived',reviewer=?,reviewed=?
       WHERE id=? AND state='pending' AND ${reviewer} RETURNING id`,me,Date.now(),entry,me);

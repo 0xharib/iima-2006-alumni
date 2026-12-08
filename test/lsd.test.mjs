@@ -41,7 +41,7 @@ test('LSD home entry, hub, manuscripts, authors and archive honor existing visib
   assert.match(hub,/href="\/people\/2"/);
   assert.doesNotMatch(hub,/Unlisted issue|Here is the opening/);
   assert.match(hub,/href="\/lsd\/contribute"/);
-  assert.match(hub,/href="\/lsd\/review"/);
+  assert.match(hub,/class="lsd-submit-link lsd-editors-button" href="\/lsd\/review">Editors Area/);
   assert.match(hub,/Only one rule: no AI/);
   assert.match(hub,/Read by 0 Alums/);
   assert.match(await body(await call('/lsd/first/edit',user)),/By <a href="\/people\/2" rel="author">Test Classmate<\/a>/);
@@ -288,7 +288,8 @@ test('an LSD editor can queue an offline piece for a classmate, with consent and
   assert.match(draft,/data-memory-id="offline-memory"/);
   const story='/lsd/writing-'+row.id;
   assert.equal((await call(story,editor)).status,404);
-  assert.match(await body(await call('/lsd/review',editor)),/An offline essay[\s\S]*by Offline Writer/);
+  const queue=await body(await call('/lsd/review',editor));
+  assert.match(queue,/Articles pending review or publish[\s\S]*An offline essay[\s\S]*by Offline Writer[\s\S]*Not published/);
   const published=await call('/lsd/review',editor,{action:'approve',entry:row.id});
   assert.equal(published.status,303);
   const content=await body(await call(story,editor));
@@ -298,4 +299,63 @@ test('an LSD editor can queue an offline piece for a classmate, with consent and
   assert.equal(sqlite.prepare('SELECT published FROM literary_articles').get().published,0);
   assert.equal((await call('/lsd/review',editor,{...data,author:'5',title:'Author not signed up'})).status,303);
   assert.equal(sqlite.prepare("SELECT author FROM literary_submissions WHERE title='Author not signed up'").get().author,5);
+  assert.match(form,/value="publish-offline">Publish/);
+  assert.match(form,/value="create-offline">Save draft/);
+  const direct={...data,action:'publish-offline',author:'5',title:'Direct from an offline author'};
+  assert.equal((await call('/lsd/review',author,direct)).status,404);
+  assert.equal((await call('/lsd/review',editor,{...direct,consent:''})).status,400);
+  const directResult=await call('/lsd/review',editor,direct);
+  assert.equal(directResult.status,303);
+  const directUrl=directResult.headers.get('Location');
+  assert.match(directUrl,/^\/lsd\/writing-/);
+  const directStory=await body(await call(directUrl,editor));
+  assert.match(directStory,/Unregistered Writer/);
+  assert.match(directStory,/Linked memories/);
+  assert.doesNotMatch(directStory,/Related memories/);
+  assert.equal((await call(directUrl,author)).status,404);
+  const directRow=sqlite.prepare('SELECT author,state,article_slug FROM literary_submissions WHERE title=?').get(direct.title);
+  assert.deepEqual([directRow.author,directRow.state],[5,'accepted']);
+  assert.equal(sqlite.prepare('SELECT cover FROM literary_story_metadata WHERE slug=?').get(directRow.article_slug).cover,'offline-cover');
+  assert.doesNotMatch(await body(await call('/lsd/review',editor)),/Direct from an offline author/);
+
+});
+
+test('only LSD editors can delete pending submissions and published stories; archive Memories stay intact',async()=>{
+  const {sqlite,call,session}=fixture();
+  sqlite.exec(`
+    INSERT INTO roster VALUES(3,'The Author','D3','');
+    INSERT INTO members(id,role,invited) VALUES(3,'member',1);
+    INSERT INTO literary_reviewers VALUES(2);
+    UPDATE literary_access SET audience='members';
+    INSERT INTO posts(id,author,body,created) VALUES('keep-memory',3,'Keep this Memory.',1);
+    INSERT INTO literary_submissions(id,author,title,body,submitted) VALUES
+      ('00000000-0000-0000-0000-000000000010',3,'Test draft','["Pending text"]',10),
+      ('00000000-0000-0000-0000-000000000020',3,'Published piece','["Published text"]',20);
+  `);
+  const [editor,author]=await Promise.all([session(2,'bba2'),session(3,'bba3')]);
+  const [pending,published]=['00000000-0000-0000-0000-000000000010','00000000-0000-0000-0000-000000000020'];
+  const draft=await body(await call('/lsd/review?entry='+pending,editor));
+  assert.match(draft,/Confirm delete submission/);
+  const remove={action:'delete-submission',entry:pending,revision:''};
+  assert.equal((await call('/lsd/review',author,remove)).status,404);
+  assert.equal((await call('/lsd/review',editor,{...remove,revision:'stale'})).status,409);
+  assert.equal((await call('/lsd/review',editor,remove)).status,303);
+  assert.doesNotMatch(await body(await call('/lsd/review',editor)),/Test draft/);
+  assert.equal((await call('/lsd/review?entry='+pending,editor)).status,404);
+
+  assert.equal((await call('/lsd/review',editor,{action:'approve',entry:published})).status,303);
+  const slug='writing-'+published, edit='/lsd/'+slug+'/edit';
+  sqlite.prepare("UPDATE literary_story_metadata SET links='[\"keep-memory\"]',revision='edited' WHERE slug=?").run(slug);
+  assert.match(await body(await call(edit,editor)),/Confirm delete story/);
+  assert.doesNotMatch(await body(await call(edit,author)),/Confirm delete story/);
+  assert.equal((await call(edit,author,{action:'delete-story',revision:'edited'})).status,404);
+  assert.equal((await call(edit,editor,{action:'delete-story',revision:''})).status,409);
+  assert.equal((await call(edit,editor,{action:'delete-story',revision:'edited'})).status,303);
+  assert.equal((await call('/lsd/'+slug,author)).status,404);
+  sqlite.exec("UPDATE literary_access SET audience='reviewers'");
+  assert.equal((await call('/lsd/'+slug,author)).status,404);
+  assert.equal((await call('/lsd/'+slug,editor)).status,404);
+  assert.match(await body(await call('/posts/keep-memory',author)),/Keep this Memory/);
+  assert.equal(sqlite.prepare('SELECT state FROM literary_submissions WHERE id=?').get(published).state,'archived');
+  assert.equal(sqlite.prepare('SELECT links FROM literary_story_metadata WHERE slug=?').get(slug).links,'["keep-memory"]');
 });

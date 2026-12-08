@@ -68,7 +68,7 @@ export function literaryDesk(entries,{canReview=false}={}){
       <p>A dorm-room story, a campus ritual, or something you only understood years later. We’d love to read it.</p>
       <p class="lsd-contribute-rule"><strong>Only one rule: no AI.</strong> Write it yourself, in your own voice.</p></div>
       <div class="lsd-contribute-actions"><a class="lsd-submit-link" href="/lsd/contribute">Send us a piece <span aria-hidden="true">↗</span></a>
-      ${canReview?'<a class="lsd-review-link" href="/lsd/review">Editorial queue</a>':''}</div>
+      ${canReview?'<a class="lsd-submit-link lsd-editors-button" href="/lsd/review">Editors Area <span aria-hidden="true">→</span></a>':''}</div>
     </section></div>`;
 }
 function gallery(photos){

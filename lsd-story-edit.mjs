@@ -32,7 +32,7 @@ const metadataACL=`FROM literary_articles a JOIN literary_access access ON acces
 
 const stale=()=>new Response('This story changed since you opened the editor. Keep a copy of your changes and reload the edit page.',{status:409,headers:{'Cache-Control':'private, no-store'}});
 const coverPattern=/^[a-z0-9_-]{1,128}$/i;
-function screen(article){
+function screen(article,canDelete){
   const path='/lsd/'+encodeURIComponent(article.slug), title=e(article.title);
   const paragraphs=Array.isArray(article.body)?article.body:JSON.parse(article.body||'[]');
   const selected=article.linkedMemories??(article.linkIds??[]).map(post=>({post,title:'A batch memory',cover:null}));
@@ -50,20 +50,48 @@ function screen(article){
           ${coverPicker(article.cover,{story:article.slug})}${storyMemoryPicker(selected,article.slug)}
           <button type="submit">Save changes</button> <a href="${path}">Cancel</a>
         </form>
+        ${canDelete?`<details class="lsd-delete"><summary>Delete story</summary>
+          <p>Remove this story from LSD? The original Memories, photos and albums will stay where they are.</p>
+          <form method="post" action="${path}/edit">
+            ${field('revision',article.revision??'')}${field('action','delete-story')}
+            <button type="submit">Confirm delete story</button>
+          </form>
+        </details>`:''}
       </div>
     </section></div>`;
 }
 
-export async function literaryStoryEditor({req,post,article,canEdit,me,db,one,all,sql,show,redirect,missing,invalid}){
+export async function literaryStoryEditor({req,post,article,canEdit,me,admin,db,one,all,sql,show,redirect,missing,invalid}){
   if(!article||!canEdit||!me)return missing();
   const path='/lsd/'+encodeURIComponent(article.slug);
-  if(!post)return req.method==='GET'?show('Edit story',screen(article)):missing();
+  const canDelete=!!article.editor||(article.audience==='members'&&!!admin);
+  if(!post)return req.method==='GET'?show('Edit story',screen(article,canDelete)):missing();
   if(req.method!=='POST')return missing();
   if(!/^application\/x-www-form-urlencoded(?:;|$)/i.test(req.headers.get('Content-Type')||''))return invalid('Use the story editor on this site.');
   const values=await readEditForm(req);
   if(!values)return invalid('This edit is too large.');
   const revision=values.get('revision');
   if(revision===null||revision.length>100||revision!==(article.revision??''))return stale();
+  if(values.get('action')==='delete-story'){
+    if(!canDelete)return missing();
+    const claim=crypto.randomUUID();
+    // Retire the LSD story atomically. Keep its content and archive links recoverable,
+    // but remove both audience entry points and close any accepted submission.
+    const got=`EXISTS(SELECT 1 FROM literary_story_metadata WHERE slug=? AND revision=?)`;
+    const result=await db.batch([
+      sql(`INSERT INTO literary_story_metadata(slug,revision)
+        SELECT a.slug,? ${metadataACL}
+          AND (viewer.role='admin' AND access.audience='members' OR EXISTS(SELECT 1 FROM literary_reviewers er WHERE er.member=viewer.id))
+          AND coalesce((SELECT sm.revision FROM literary_story_metadata sm WHERE sm.slug=a.slug),'')=?
+        ON CONFLICT(slug) DO UPDATE SET revision=excluded.revision`,claim,me,article.slug,revision),
+      sql(`UPDATE literary_articles SET published=0 WHERE slug=? AND ${got}`,article.slug,article.slug,claim),
+      sql(`DELETE FROM literary_review_articles WHERE slug=? AND ${got}`,article.slug,article.slug,claim),
+      sql(`UPDATE literary_submissions SET state='archived',reviewer=?,reviewed=?
+        WHERE article_slug=? AND state='accepted' AND ${got}`,me,Date.now(),article.slug,article.slug,claim)
+    ]);
+    if(!(result[0]?.meta?.changes??result[0]?.changes))return stale();
+    return redirect('/lsd/review?deleted=story');
+  }
   const title=(values.get('title')??'').trim(), deck=(values.get('deck')??'').trim();
   const draft=(values.get('body')??'').replace(/\r\n?/g,'\n').trim();
   if(!title||title.length>140||deck.length>240||!draft||draft.length>30000)return invalid('Enter a title and a piece within the stated limits.');
