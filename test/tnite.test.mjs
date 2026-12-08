@@ -172,7 +172,7 @@ test('organizer entries require permission, deduplicate live signups and preserv
 test('leaderboard banter reacts to the latest ordering and does not invent a winner in a tie',async()=>{
   const {leaderboardBanter}=await import('../tnite.mjs');
   const build=(...all)=>all.map((alumni,i)=>({section:'ABCD'[i],volunteers:{alumni,spouses:0,kids:0}}));
-  assert.match(leaderboardBanter(build(1,8,3,2),'volunteers'),/Section B has enough.*Section A/);
+  assert.match(leaderboardBanter(build(1,8,3,2),'volunteers'),/Section B is running a landslide.*Section A/);
   assert.match(leaderboardBanter(build(9,8,3,2),'volunteers'),/Section A has first dibs.*Section D/);
   assert.match(leaderboardBanter(build(5,5,5,5),'volunteers'),/one tie/);
 });
@@ -218,4 +218,46 @@ test('organizer search matches partial names, nicknames and accents',async()=>{
   assert.equal(searchMatches('Étienne Rao · Section A · Lefty','left'),true);
   assert.equal(searchMatches('Étienne Rao · Section A · Lefty','rao section b'),false);
   assert.doesNotThrow(()=>new Function(organizerSearchJS));
+});
+
+test('outside support is separate from in-person participation, counts once and stops counting at RSVP yes',async()=>{
+  const {sqlite,session,call}=setup();
+  sqlite.exec("UPDATE roster_sections SET section='A' WHERE member=1");
+  const [supporter,attendee]=await Promise.all([1,2].map(i=>session(i,'cafe'+i)));
+  const route='/tnite/support';
+  const first=await body(await call('/tnite',supporter));
+  assert.match(first,/Supporting my Govt from Outside/);
+  assert.ok(first.indexOf('id="tn-rules"')<first.indexOf('id="tn-volunteer"'));
+  assert.match(first,/Know Your Leaders/);
+  assert.equal((await call(route,attendee,{support:'add'})).status,403);
+  for(let i=0;i<2;i++)assert.equal((await call(route,supporter,{support:'add'})).status,303);
+  const shown=await body(await call('/tnite?support=saved',supporter));
+  row(shown,'volunteers','A',2);row(shown,'attendance','A',5);
+  assert.match(shown,/Moral support<\/b><span>1 of 1 · <strong>100%/);
+  assert.match(shown,/Alumni<\/b><span>1 of 2 · <strong>50%/);
+  assert.match(shown,/has your moral support/);
+  assert.equal(sqlite.prepare('SELECT count(*) n FROM tnite_outside_support').get().n,1);
+  assert.equal((await call(route,supporter,{support:'remove'})).status,303);
+  row(await body(await call('/tnite',supporter)),'volunteers','A',1);
+  assert.equal((await call(route,supporter,{support:'add'})).status,303);
+  sqlite.exec("INSERT INTO reunion_tracker(member,status) VALUES(1,'attending')");
+  row(await body(await call('/tnite',supporter)),'volunteers','A',1);
+  assert.doesNotMatch(await body(await call('/tnite',supporter)),/Supporting my Govt from Outside/);
+  assert.equal((await call(route,supporter,{support:'add'})).status,403);
+});
+
+test('outside support trial respects private preview and does not create a production signup',async()=>{
+  const {sqlite,session,call}=setup();
+  sqlite.exec("UPDATE tnite_state SET live=NULL,revision=revision+1,action='unpublish'; INSERT INTO tnite_reviewers VALUES(1);");
+  const [organizer,other]=await Promise.all([1,2].map(i=>session(i,'acdc'+i)));
+  assert.equal((await call('/tnite/support',other,{support:'add'})).status,404);
+  const saved=await call('/tnite/support',organizer,{support:'add'});
+  assert.equal(saved.status,303);
+  const page=await body(await call(saved.headers.get('location'),organizer));
+  row(page,'volunteers','D',1);
+  assert.match(page,/Withdraw my support/);
+  row(await body(await call('/tnite',organizer)),'volunteers','D',0);
+  const example=await body(await call('/tnite/preview?section=B&audience=nonattendee&support=add',organizer));
+  assert.match(example,/Nothing was saved/);
+  assert.equal(sqlite.prepare('SELECT count(*) n FROM tnite_outside_support').get().n,0);
 });

@@ -1,6 +1,6 @@
 import {organizerSearchJS} from './tnite-search.mjs';
 import {studio,catalog,settings,teaser} from './tnite-studio.mjs';
-import {standings,invitation,volunteerFamily,boundedVolunteer,volunteerChoice,configuredLeaders,volunteerNames} from './tnite.mjs';
+import {standings,invitation,volunteerFamily,boundedVolunteer,volunteerChoice,configuredLeaders,volunteerNames,outsideEligibility} from './tnite.mjs';
 import {orientationRoute} from './orientation-admin.mjs';
 import {cleanPhoto} from './image-orientation.mjs';
 import {personalizeReminder,reminderScript} from './reunion-reminder.mjs';
@@ -608,7 +608,7 @@ async function route(req, env, record, setViewer, ctx) {
       ...['Chaos','Confluence'].filter(label=>label.toLowerCase().includes(q.toLowerCase())).map(label=>({label,category:'Events',value:'new-event:'+label}))];
     return json([...people,...topics,...suggestions.filter(x=>!topics.some(t=>t.label.toLowerCase()===x.label.toLowerCase()))]);
   }
-  const tnRoute=path==='/tnite'||path==='/tnite/organizer'||path==='/tnite/organizer/leaders'||path==='/tnite/volunteer'||path==='/tnite/volunteers'||path==='/tnite/studio'||path==='/tnite/preview'||path==='/admin/reunion-performances'||path==='/reunion/performances';
+  const tnRoute=path==='/tnite'||path==='/tnite/organizer'||path==='/tnite/organizer/leaders'||path==='/tnite/volunteer'||path==='/tnite/support'||path==='/tnite/volunteers'||path==='/tnite/studio'||path==='/tnite/preview'||path==='/admin/reunion-performances'||path==='/reunion/performances';
   const tnState=tnRoute||path==='/'||path==='/reunion'?await one(`SELECT live,draft,revision,
     EXISTS(SELECT 1 FROM tnite_reviewers) AS review_only,
     EXISTS(SELECT 1 FROM tnite_reviewers r JOIN tnite_editors e ON e.member=r.member WHERE r.member=?) AS can_review
@@ -633,17 +633,20 @@ async function route(req, env, record, setViewer, ctx) {
   const volunteerRecord=()=>one(`SELECT t.spouse,t.children,l.details,v.alumni AS signed_self,v.spouse AS signed_spouse,v.kids AS signed_kids,v.note,v.ideas
     FROM reunion_tracker t LEFT JOIN reunion_logistics l ON l.member=t.member LEFT JOIN tnite_volunteers v ON v.member=t.member
     WHERE t.member=? AND t.status='attending'`,me);
+  const eligibleSupport=`EXISTS(SELECT 1 FROM roster r JOIN roster_sections rs ON rs.member=r.id JOIN members m ON m.id=r.id
+    WHERE r.id=? AND rs.section IN ('A','B','C','D') AND m.suspended=0 AND lower(trim(r.name))<>'sachin kumar suman' AND ${outsideEligibility()})`;
+  const outsideRecord=()=>one(`SELECT EXISTS(SELECT 1 FROM tnite_outside_support WHERE member=?) AS supporting WHERE ${eligibleSupport}`,me,me);
   const renderEdition=async(c,choices,section,draft,asAttendee=true,homePilot=false)=>{
     const leaders=configuredLeaders(c.teams,choices.people);
     const showOrganizer=(!draft||homePilot)&&await canOrganize();
-    const [stats,checks,record,options,entries]=await Promise.all([standings(all,leaders),whatsappCompletion(),draft&&!homePilot?null:volunteerRecord(),
-      showOrganizer?organizerRoster():[],showOrganizer?all('SELECT member,idea FROM tnite_organizer_lineup ORDER BY updated DESC'):[]]);
+    const [stats,checks,record,options,entries,outside]=await Promise.all([standings(all,leaders),whatsappCompletion(),draft&&!homePilot?null:volunteerRecord(),
+      showOrganizer?organizerRoster():[],showOrganizer?all('SELECT member,idea FROM tnite_organizer_lineup ORDER BY updated DESC'):[],draft&&!homePilot?null:outsideRecord()]);
     const demo=draft&&env.TNITE_PREVIEW==='1'&&env.PREVIEW_DEMO==='1';
     if(demo){
       const sample=[[29,6,11,5,2,3],[30,8,13,8,1,3],[26,7,8,6,1,1],[28,5,12,4,1,2]];
       for(const [i,s] of stats.entries()){
         const [alumni,spouses,kids,a,p,k]=sample[i];
-        s.attendance={alumni,spouses,kids};s.volunteers={alumni:a,spouses:p,kids:k};
+        s.attendance={alumni,spouses,kids};s.volunteers={alumni:a,spouses:p,kids:k,outside:0};s.outsideEligible=15+i;
       }
     }
     const allowed=checks.every(check=>check.complete)||admin||homePilot;
@@ -674,13 +677,30 @@ async function route(req, env, record, setViewer, ctx) {
     }
     if(!draft&&attending&&u.searchParams.get('volunteer')==='saved'&&selection.alumni+selection.spouses+selection.kids)notice='You’re on the board for Section '+section+'.';
     if(!draft&&attending&&u.searchParams.get('volunteer')==='cleared'&&!(selection.alumni+selection.spouses+selection.kids))notice='Your sign-up was withdrawn.';
+    const supportAllowed=!attending&&!!section&&(draft&&!homePilot||!!outside);
+    let supporting=supportAllowed&&!!outside?.supporting;
+    const supportAction=u.searchParams.get('support');
+    if(draft&&supportAllowed&&['add','remove'].includes(supportAction)){
+      const wasSupporting=supporting;
+      supporting=supportAction==='add';
+      const team=stats.find(s=>s.section===section);
+      if(team&&wasSupporting!==supporting){
+        team.outsideEligible=Math.max(1,team.outsideEligible);
+        team.volunteers.outside+=supporting?1:-1;
+      }
+      notice=supporting?'Section '+section+' has your moral support.':'Outside support withdrawn.';
+      if(!homePilot)notice+=' Nothing was saved in this example.';
+    }else if(!draft&&supportAllowed){
+      if(supporting&&supportAction==='saved')notice='Section '+section+' has your moral support.';
+      if(!supporting&&supportAction==='cleared')notice='Outside support withdrawn.';
+    }
     const organizer=showOrganizer?{
       options,entries,leaders,saved:u.searchParams.get('organizer'),leaderOptions:choices.people,
       leaderDraft:configuredLeaders(settings(tnState.draft,[]).teams,choices.people),revision:tnState.revision,
       sectionSaved:['A','B','C','D'].includes(u.searchParams.get('leaders'))?u.searchParams.get('leaders'):''
     }:null;
     return invitation(stats,section,attending,true,{...c,heroPhoto:photo(c.hero),archive:allowed?choices.photos:[]},draft,{
-      family,selection,notice,names:record?volunteerNames(record):{},note:record?.note,sample:demo,homePilot,organizer,
+      family,selection,notice,names:record?volunteerNames(record):{},note:record?.note,sample:demo,homePilot,organizer,supporting,supportAllowed,
       previewFields:field('section',section)+field('audience',attending?'attendee':'nonattendee')+field('width',u.searchParams.get('width')==='mobile'?'mobile':'Desktop')
     });
   };
@@ -698,6 +718,25 @@ async function route(req, env, record, setViewer, ctx) {
     }
     if(!live)return missing();
     return renderPage('T-NITE Wars',await renderEdition(live,await catalog(all),await ownSection(),false),member,{home:true,active:'/reunion'});
+  }
+  if(path==='/tnite/support'){
+    if(!post||!live&&!tnState?.can_review)return missing();
+    const f=await data(),action=f.get('support');
+    if(!['add','remove'].includes(action))return invalid('Choose whether to add or withdraw outside support.');
+    if(!await outsideRecord())return new Response('Outside support is for classmates with a section who aren’t RSVP’d yes to the reunion.',{status:403});
+    if(tnState.review_only)return redirect('/tnite?support='+action+'#tn-volunteer');
+    if(action==='remove'){
+      await one(`DELETE FROM tnite_outside_support WHERE member=? AND ${eligibleSupport}
+        AND EXISTS(SELECT 1 FROM tnite_state WHERE live IS NOT NULL)
+        AND NOT EXISTS(SELECT 1 FROM tnite_reviewers) RETURNING member`,me,me);
+      return redirect('/tnite?support=cleared#tn-volunteer');
+    }
+    if(!live.signup)return new Response('Sign-ups aren’t open.',{status:403});
+    const result=await one(`INSERT INTO tnite_outside_support(member,updated) SELECT ?,? WHERE ${eligibleSupport}
+      AND EXISTS(SELECT 1 FROM tnite_state WHERE live IS NOT NULL AND json_extract(live,'$.signup')=1)
+      AND NOT EXISTS(SELECT 1 FROM tnite_reviewers)
+      ON CONFLICT(member) DO UPDATE SET updated=excluded.updated RETURNING member`,me,now(),me);
+    return result?redirect('/tnite?support=saved#tn-volunteer'):new Response('The reunion RSVP or signup status changed. Reload T-NITE and try again.',{status:409});
   }
   if(path==='/tnite/volunteer'){
     if(!post)return missing();
