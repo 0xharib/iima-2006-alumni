@@ -80,6 +80,12 @@ test('LSD home entry, hub, manuscripts, authors and archive honor existing visib
   assert.equal((await call('/lsd/first/edit',otherAdmin)).status,404);
   const own=await body(await call('/lsd/first',author,null,{'Sec-Purpose':'prefetch'}));
   assert.match(own,/href="\/lsd\/first\/edit">Edit Story/);
+  assert.equal((await call('/lsd/cover-picker-js?story=first',author)).status,200);
+  assert.equal((await call('/lsd/cover-picker-js?story=second',author)).status,404);
+  const scopedCovers=await call('/lsd/cover-search?story=first&q=Campus',author);
+  assert.equal(scopedCovers.status,200);
+  assert.ok((await scopedCovers.json()).photos.some(p=>p.id==='old-campus'));
+  assert.equal((await call('/lsd/memory-search?story=first&q=Campus',otherAdmin)).status,404);
   assert.doesNotMatch(own,/href="\/lsd\/second"|All pieces/);
   assert.match(await body(await call('/people/2',author)),/href="\/lsd\/first"/);
   assert.equal(tally(),1);
@@ -138,6 +144,13 @@ test('an original author edits an approved story without broadening issue access
   const story=await body(await call('/lsd/solo',author));
   assert.match(story,/A new title/);
   assert.match(story,/href="\/posts\/editorial-linked"[\s\S]*Christmas on campus/);
+  const updatedForm=await body(await call('/lsd/solo/edit',author));
+  assert.match(updatedForm,/Christmas on campus/);
+  assert.match(updatedForm,/Remove/);
+  const scopedMemories=await call('/lsd/memory-search?story=solo&q=Christmas',author);
+  assert.equal(scopedMemories.status,200);
+  assert.match(await scopedMemories.text(),/editorial-linked/);
+  assert.equal((await call('/lsd/memory-search?story=solo&q=Christmas',admin)).status,404);
   assert.equal(sqlite.prepare("SELECT published FROM literary_articles WHERE slug='solo'").get().published,0);
   assert.equal((await call('/lsd/solo/edit',author,{revision:'',title:'Overwrite',body:'No'})).status,409);
 });

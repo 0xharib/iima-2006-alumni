@@ -186,3 +186,61 @@ test('edit form can prefill a centrally validated cover and initialization leave
   assert.equal(coverField.value,'cover-ok');
   assert.equal(dom.hidden,false);
 });
+
+test('choosing a cover collapses photo search in creation and editing without losing selection',async()=>{
+  const {send}=desk();
+  const script=await (await send('/lsd/cover-picker-js')).text();
+  const photo={id:'cover-ok',title:'Dorm photo',caption:''};
+  const element=()=>{
+    const handlers={};
+    return {
+      children:[],hidden:false,focused:false,textContent:'',value:'',
+      addEventListener(name,fn){handlers[name]=fn;},
+      click(){return handlers.click?.();},
+      setAttribute(){},
+      append(...children){this.children.push(...children);},
+      replaceChildren(...children){this.children=children;},
+      focus(){this.focused=true;}
+    };
+  };
+  for(const initial of [null,{id:'cover-old',title:'Old photo'}]){
+    const markup=coverPicker(initial);
+    const attrs=markup.match(/<details[^>]* data-cover-browser([^>]*)>/)?.[1];
+    assert.equal(attrs,initial?'':' open');
+    const nodes=Object.fromEntries(
+      ['data-cover-browser','data-cover-toggle','data-cover-query','data-cover-results','data-cover-more',
+        'data-cover-status','data-cover-selected','data-cover-preview','data-cover-search','data-cover-clear']
+        .map(k=>['['+k+']',element()])
+    );
+    nodes['input[name="cover"]']=element();
+    const panel=nodes['[data-cover-browser]'], toggle=nodes['[data-cover-toggle]'];
+    const selected=nodes['[data-cover-selected]'], field=nodes['input[name="cover"]'], results=nodes['[data-cover-results]'];
+    panel.open=!initial;selected.hidden=!initial;field.value=initial?.id??'';
+    const dom={hidden:true,querySelector:k=>nodes[k]};
+    let calls=0;
+    new Function('document','fetch','URLSearchParams',script)(
+      {querySelector:()=>dom,createElement:element},async()=>{
+        calls++;
+        return {ok:true,json:async()=>({photos:[photo],hasMore:false})};
+      },URLSearchParams
+    );
+    assert.equal(field.value,initial?.id??'');
+    assert.equal(panel.open,!initial);
+    panel.open=true; // native summary opens the retained search
+    await nodes['[data-cover-search]'].click();
+    await results.children[0].children[0].click();
+    assert.equal(panel.open,false);
+    assert.equal(field.value,photo.id);
+    assert.equal(selected.hidden,false);
+    assert.equal(toggle.textContent,'Change cover');
+    assert.equal(toggle.focused,true);
+    assert.equal(nodes['[data-cover-preview]'].children[1].textContent,photo.title);
+    panel.open=true;
+    assert.equal(calls,1,'opening the search does not reload results');
+    await nodes['[data-cover-clear]'].click();
+    assert.equal(panel.open,true);
+    assert.equal(field.value,'');
+    assert.equal(selected.hidden,true);
+    assert.equal(nodes['[data-cover-query]'].focused,true);
+  }
+});

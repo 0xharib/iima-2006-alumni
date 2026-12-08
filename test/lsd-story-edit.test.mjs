@@ -21,10 +21,10 @@ function setup(){
   const all=async(query,...args)=>(await sql(query,...args).all()).results;
   const read=()=>sqlite.prepare(`SELECT a.*, m.links,m.cover AS coverId,m.revision
     FROM literary_articles a LEFT JOIN literary_story_metadata m USING(slug) WHERE a.slug=?`).get(slug);
-  const edit=({me=2,article=read(),canEdit=true,changes,cover=null}={})=>{
+  const edit=({me=2,article=read(),canEdit=true,changes,cover=null,linkedMemories}={})=>{
     const req=changes?new Request(url,{method:'POST',body:new URLSearchParams(changes)}):new Request(url);
     return literaryStoryEditor({req,post:!!changes,me,canEdit,db,one,all,sql,
-      article:{...article,cover,linkIds:JSON.parse(article.links??'[]')},
+      article:{...article,cover,linkedMemories,linkIds:JSON.parse(article.links??'[]')},
       show:(_title,body)=>new Response(body),redirect:location=>new Response(null,{status:303,headers:{location}}),
       missing:()=>new Response('Not found',{status:404}),invalid:message=>new Response(message,{status:400})});
   };
@@ -38,6 +38,13 @@ test('author edit persists writing, memory links and cover without republishing 
   assert.match(form,/name="title"[^>]*value="Original"/);
   assert.match(form,/name="original_cover"[^>]*value=""/);
   assert.match(form,/name="memory_links"/);
+  assert.match(form,/data-cover-story="test-story"/);
+  const linked=await (await edit({linkedMemories:[{post:'open-memory',title:'A day in the dorm',cover:'photo'}]})).text();
+  assert.match(linked,/data-lsd-memory-picker/);
+  assert.match(linked,/data-memory-selected/);
+  assert.match(linked,/memory-picker-js\?story=test-story/);
+  assert.match(linked,/A day in the dorm/);
+  assert.match(linked,/Remove/);
   const saved=await edit({changes:fields({cover:'photo',original_cover:'',memory_links:'https://iima-class-of-2006.in/posts/open-memory',author:'4',published:'1'})});
   assert.equal(saved.status,303);
   assert.equal(saved.headers.get('location'),'/lsd/test-story?edited=1');
@@ -50,6 +57,9 @@ test('author edit persists writing, memory links and cover without republishing 
   assert.deepEqual(JSON.parse(row.links),['open-memory']);
   assert.equal(row.coverId,'photo');
   assert.match(row.revision,/^[0-9a-f-]{36}$/);
+  assert.equal((await edit({changes:fields({revision:row.revision,memory_links:''})})).status,303);
+  assert.deepEqual(JSON.parse(read().links),[]);
+  assert.equal(read().coverId,'photo');
 });
 
 test('preview write ACL permits the named reviewer, not a general admin or unrelated member',async()=>{

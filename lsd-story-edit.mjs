@@ -1,6 +1,7 @@
 import {escape as e,field} from './views.mjs';
 import {allowedCover,coverPicker,findLiteraryCover} from './lsd-submissions.mjs';
-import {memoryLinksField,checkMemoryLinks} from './lsd-memory-links.mjs';
+import {checkMemoryLinks} from './lsd-memory-links.mjs';
+import {storyMemoryPicker} from './lsd-memory-picker.mjs';
 
 const maxFormBytes=288000; // worst-case percent encoding of a piece within the character limit
 async function readEditForm(req) {
@@ -34,6 +35,7 @@ const coverPattern=/^[a-z0-9_-]{1,128}$/i;
 function screen(article){
   const path='/lsd/'+encodeURIComponent(article.slug), title=e(article.title);
   const paragraphs=Array.isArray(article.body)?article.body:JSON.parse(article.body||'[]');
+  const selected=article.linkedMemories??(article.linkIds??[]).map(post=>({post,title:'A batch memory',cover:null}));
   return `<div class="lsd lsd-reading lsd-editor">
     <nav class="lsd-breadcrumb" aria-label="Breadcrumb"><a href="${path}">← Back to the story</a></nav>
     <section class="lsd-article"><header class="lsd-article-head"><p class="lsd-kicker">LSD · Story editor</p>
@@ -45,7 +47,7 @@ function screen(article){
           <label>Title<input type="text" name="title" maxlength="140" value="${title}" required></label>
           <label>Short introduction (optional)<input type="text" name="deck" maxlength="240" value="${e(article.deck)}"></label>
           <label>Your piece<textarea name="body" rows="14" maxlength="30000" required>${e(paragraphs.join('\n\n'))}</textarea></label>
-          ${coverPicker(article.cover)}${memoryLinksField(article.linkIds??[])}
+          ${coverPicker(article.cover,{story:article.slug})}${storyMemoryPicker(selected,article.slug)}
           <button type="submit">Save changes</button> <a href="${path}">Cancel</a>
         </form>
       </div>
