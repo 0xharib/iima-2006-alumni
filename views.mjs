@@ -1,3 +1,4 @@
+import {lsdCSS} from './lsd-style.mjs';
 import {tnCSS} from './tnite-style.mjs';
 import {reminderSubject,reminderBody} from './reunion-reminder.mjs';
 import {isMemorial, memorialName, memorialPhotos, memorialCSS} from './memorial.mjs';
@@ -193,6 +194,7 @@ export const siteCSS = `
   .memory-nav{display:flex;flex-wrap:wrap;gap:.6rem 1.3rem;align-items:center;margin-bottom:1rem}.memory-feed{max-width:44rem}
   @media(max-width:600px){.directory-controls{grid-template-columns:1fr 1fr}.directory-controls label:first-child{grid-column:1/-1}}
   ${tnCSS}
+  ${lsdCSS}
   ${mobileNavCSS}
   ${memorialCSS}
   .profile-picture-editor{display:flex;align-items:center;gap:1rem}.profile-picture-editor [data-portrait-preview]{width:92px;flex:0 0 92px;aspect-ratio:1}.profile-picture-editor [data-portrait-preview] img,.profile-picture-editor [data-portrait-preview] .initials{width:100%;height:100%;aspect-ratio:1;border-radius:50%;object-fit:cover;background:var(--tint);display:grid;place-items:center;font-size:1.7rem}.profile-photo-change{display:block;margin:.5rem 0}.profile-picture-editor p{margin:0 0 .5rem}.profile-picture-editor input{max-width:100%}@media(max-width:420px){.profile-picture-editor{align-items:flex-start}.profile-picture-editor [data-portrait-preview]{width:70px;flex-basis:70px}}
@@ -322,13 +324,14 @@ export const page={
         button.disabled=false;
       }
     });`,
-  home(rows,next,key,me,meet={available:false},unlock=[],fresh=[],nudge=false,hasMemorial=false,tnite=""){
+  home(rows,next,key,me,meet={available:false},unlock=[],fresh=[],nudge=false,hasMemorial=false,tnite="",literary=""){
     return `<div class="alumni-home"><section class="campus-hero"><div>
       <p class="class-label">IIM Ahmedabad · Class of 2006</p><h1 class="reunion-title" aria-label="${reunionTitle}">${titleCreative()}</h1>
       <p class="hero-lede">Twenty years since LKP. Find your batchmates, trade the old stories, and see you in Jaipur.</p>
       <div class="hero-actions"><a class="cta cta-primary" href="/compose" data-compose-open>Share a memory</a><a class="cta cta-quiet" href="/people/${me}">Edit profile</a></div>
       </div>${countdown()?`<a class="seal-link" href="/reunion">${countdown()}</a>`:''}</section>
       ${tnite}
+      ${literary}
       ${nudge?`<p class="face-nudge"><a href="/people/${me}">Add a profile picture to be found in batch photos</a></p>`:''}
       <section class="home-classmates home-fresh" aria-labelledby="fresh-profiles-title"><div class="section-head"><h2 id="fresh-profiles-title">Freshly completed profiles</h2>${link('/people','See all')}</div>
         ${fresh.length?`<div class="fresh-browse"><span>Latest first · ${fresh.length} profiles</span><div><button type="button" data-fresh-step="-1" aria-label="Previous completed profiles" disabled>←</button><button type="button" data-fresh-step="1" aria-label="Next completed profiles">→</button></div></div><div class="people-grid" role="region" aria-label="Freshly completed profiles, newest first. Swipe or use the arrows to browse" data-fresh-strip tabindex="0">${fresh.map(row=>`<a class="person-tile" href="/people/${row.id}">${portrait(row,true,256)}<div>${classmate(row,row.city?[row.city]:[])}${row.completed_at||row.completion_basis==='observed'?`<small class="completed-label">${row.completed_at?completionLabel(row.completed_at):'Recently completed'}</small>`:''}</div></a>`).join('')}</div>`:'<p class="fresh-empty">Completed profiles will appear here. Be one of the first to share your story.</p>'}
@@ -555,6 +558,7 @@ export const page={
 
           ${entryKeys.length?`<section class="profile-section"><dl class="profile-entry">${entryKeys.map(entry).join('')}</dl></section>`:''}
           ${profileLinks.length?`<section class="profile-section"><h2>Selected links</h2><ul>${profileLinks.join('')}</ul></section>`:''}
+          ${row.literary||''}
           <section class="profile-section profile-memories"><div class="profile-section-head"><h2>Memories featuring ${own?'you':e((details.displayName||row.name).split(/\s+/)[0])}</h2>${own?'':`<a class="profile-primary" href="/compose?person=${row.id}" data-compose-open>Add a memory about this classmate</a>`}</div>
             ${received.length?memoryBatch(received):'<p class="profile-empty">No memories have been shared about this classmate yet.</p>'}
           </section>

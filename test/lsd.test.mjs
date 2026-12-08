@@ -1,0 +1,48 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {fixture,body} from './fixture.mjs';
+
+test('LSD home entry, hub, manuscripts, authors and archive honor existing visibility',async()=>{
+  const {sqlite,call,session}=fixture();
+  const user=await session(1,'c0ffee');
+  assert.doesNotMatch(await body(await call('/',user)),/Read the journal/);
+  assert.equal((await call('/lsd',user)).status,404);
+  const add=sqlite.prepare('INSERT INTO literary_articles VALUES(?,?,?,?,?,?,?,?,?)');
+  add.run('first',2,'Old Buildings & New Stories','Time on campus','Reunion essay',JSON.stringify(['Here is the opening.','Line one.\nLine two.','<script>not markup</script>']),JSON.stringify(['old-campus','hidden-photo','deleted-photo','bad-topic-photo']),1,1);
+  add.run('second',1,'Team stories','A memory','Campus life',JSON.stringify(['Text two.']),JSON.stringify([]),2,1);
+  add.run('draft',2,'Unlisted issue','','Unpublished',JSON.stringify(['Private.']),JSON.stringify([]),3,0);
+  sqlite.exec(`
+    INSERT INTO posts(id,author,body,created,hidden) VALUES('p1',2,'Archive',0,0),('p2',2,'Hidden',0,1),('p3',2,'Deleted',0,0),('p4',2,'Topic',0,0);
+    INSERT INTO topics(id,title,kind,hidden) VALUES('hidden-topic','Hidden topic','Event',1);
+    UPDATE posts SET topic='hidden-topic' WHERE id='p4';
+    INSERT INTO uploads VALUES('old-campus',2,'old','image/jpeg','01','A campus photograph','p1',0),
+      ('hidden-photo',2,'hide','image/jpeg','02','','p2',0),('deleted-photo',2,'removed','image/jpeg','03','','p3',0),
+      ('bad-topic-photo',2,'topic','image/jpeg','04','','p4',0);
+    INSERT INTO removed_album_photos VALUES('deleted-photo',0);
+    INSERT INTO memory_albums VALUES('p1','Campus Life','old-campus','["old-campus"]');
+  `);
+  const guest=await call('/lsd/first');
+  assert.equal(guest.status,303);
+  assert.match(guest.headers.get('location'),/^\/signin\?next=/);
+  assert.doesNotMatch(await body(await call('/')),/Read the journal|Here is the opening/);
+  assert.match(await body(await call('/',user)),/href="\/lsd" class="lsd-action">Read the journal/);
+  const hub=await body(await call('/lsd',user));
+  assert.match(hub,/Literary Symposium Desk/);
+  assert.match(hub,/Old Buildings &amp; New Stories/);
+  assert.match(hub,/href="\/people\/2"/);
+  assert.doesNotMatch(hub,/Unlisted issue|Here is the opening/);
+  const story=await call('/lsd/first',user);
+  assert.equal(story.status,200);
+  assert.match(story.headers.get('cache-control'),/private, no-store/);
+  const article=await body(story);
+  assert.match(article,/rel="author" href="\/people\/2"/);
+  assert.match(article,/Here is the opening[\s\S]*Line one\.\nLine two\./);
+  assert.match(article,/&lt;script&gt;not markup&lt;\/script&gt;/);
+  assert.match(article,/Related memories[\s\S]*\/media\/post\/old-campus[\s\S]*Campus Life/);
+  assert.doesNotMatch(article,/\/media\/post\/(hidden-photo|deleted-photo|bad-topic-photo)/);
+  assert.match(article,/href="\/lsd\/second"/);
+  assert.match(await body(await call('/people/2',user)),/lsd-profile[\s\S]*href="\/lsd\/first"/);
+  assert.equal((await call('/lsd/draft',user)).status,404);
+  assert.equal((await call('/lsd/absent',user)).status,404);
+  assert.equal((await call('/lsd/first',user,{x:'y'})).status,404);
+});
