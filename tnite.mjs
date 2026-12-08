@@ -9,6 +9,11 @@ export function volunteerFamily(row) {
   const family=reunionValues(row,JSON.parse(row.details||'{}'));
   return {alumni:1,spouses:Number(String(family.spouse)==='1'),kids:kids(family.children)};
 }
+export function volunteerNames(row){
+  const saved=JSON.parse(row?.details||'{}')||{};
+  const first=value=>typeof value==='string'?value.trim().split(/\s+/)[0].slice(0,60):'';
+  return {spouse:first(saved.spouseName),children:Array.isArray(saved.kids)?saved.kids.map(k=>first(k?.name)):[]};
+}
 export function boundedVolunteer(row,family){
   let ideas={};
   try{ideas=JSON.parse(row?.ideas||'{}')||{};}catch{}
@@ -87,7 +92,7 @@ function board(sections,key,kicker,title,empty){
       <div class="tn-counts">${categories.map(([k,label])=>`<span><i class="tn-segment-${k}"></i>${row[k]} ${label}</span>`).join('')}</div></li>`;
     }).join('')}</ol><p class="tn-board-banter">${e(leaderboardBanter(sections,key))}</p></section>`;
 }
-function volunteer({own,attending,config,preview,family,selection,note,notice,previewFields,homePilot}){
+function volunteer({own,attending,config,preview,family,selection,note,notice,previewFields,homePilot,names={}}){
   const simulationUI=preview&&!homePilot;
   const active=attending&&own&&(preview||config.signup), picked=total(selection)>0;
   return `<section class="tn-volunteer" id="tn-volunteer"><div><p class="tn-label">02 / The call-up</p><h3>Get in on it.</h3>
@@ -99,17 +104,18 @@ function volunteer({own,attending,config,preview,family,selection,note,notice,pr
     <fieldset><legend>Who’s in?</legend><div class="tn-picks">
     ${[
       ['self','Me','self','1',selection.alumni],
-      ...(family.spouses?[['spouse','My spouse','spouse','1',selection.spouses]]:[]),
-      ...Array.from({length:family.kids},(_,i)=>['kid'+i,family.kids>1?'Kid '+(i+1):'My kid','kid',i,selection.childSlots?.includes(i)])
+      ...(family.spouses?[['spouse',names.spouse||'My spouse','spouse','1',selection.spouses]]:[]),
+      ...Array.from({length:family.kids},(_,i)=>['kid'+i,names.children?.[i]||(i===0?'My child':i===1?'My other child':'Another child'),'kid',i,selection.childSlots?.includes(i)])
     ].map(([k,label,fieldName,value,checked])=>`<div class="tn-vol-option">
       <input id="tn-pick-${k}" type="checkbox" name="${fieldName}" value="${value}" ${checked?'checked':''}>
-      <label for="tn-pick-${k}">${label}</label>${simulationUI?'':`<label class="tn-talent" for="tn-talent-${k}">Idea or talent <small>optional</small><input id="tn-talent-${k}" name="idea_${k}" maxlength="180" value="${e(selection.ideas?.[k]||'')}" placeholder="Dance, a dorm story, backstage help…"></label>`}
+      <label for="tn-pick-${k}">${e(label)}</label>${simulationUI?'':`<label class="tn-talent" for="tn-talent-${k}">Idea or talent <small>optional</small><input id="tn-talent-${k}" name="idea_${k}" maxlength="180" value="${e(selection.ideas?.[k]||'')}" placeholder="Dance, a dorm story, backstage help…"></label>`}
     </div>`).join('')}</div></fieldset>
     ${simulationUI?'<p class="tn-form-note">Try it here without signing anyone up. Family options in this preview are examples.</p>':
-    `<label class="tn-note">Anything else? <small>Optional · shared with your section lead and organizers</small><textarea name="note" rows="2" maxlength="300" placeholder="Sing, dance, help backstage…">${e(note||'')}</textarea></label>
-    <p class="tn-form-note">Ideas go to your section lead and organizers. The leaderboard shows only counts. Family options come from <a href="/reunion#reunion-details">your reunion details</a>.</p>`}
+    `<details class="tn-extra-note" ${note?'open':''}><summary>Add a note for your section lead <small>(optional)</small></summary>
+    <label class="tn-note" for="tn-family-note">Anything else?<textarea id="tn-family-note" name="note" rows="2" maxlength="300" placeholder="Anything your section lead should know?">${e(note||'')}</textarea></label></details>`}
     <div class="tn-form-actions"><button class="tn-join" name="action" value="save">${simulationUI?'Try sign-up':picked?'Update our sign-up':'Count us in'}</button>
     ${picked?`<button class="tn-remove" name="action" value="clear">${simulationUI?'Reset example':'Withdraw our sign-up'}</button>`:''}</div>
+    ${simulationUI?'':'<p class="tn-form-note">Only counts appear on the leaderboard. <a href="/reunion#reunion-details">Edit your family details</a>.</p>'}
   </form>`:''}</section>`;
 }
 export function organizerPanel({options,entries,leaders,saved}){
@@ -146,7 +152,7 @@ export function invitation(sections,own,attending,standalone,config,preview=fals
     <header class="tn-hero"><div class="tn-over"><span>IIMA · Class of ’06</span><span>Jaipur / 20-year reunion</span></div>
     <div class="tn-bill"><div><p class="tn-label">Four sections. One stage.</p><${heading} id="tn-title">T-NITE WARS<br><em>ARE BACK.</em></${heading}>
     <p class="tn-lede">Remember how seriously we took this? Good. A, B, C and D are back on the same stage. This time, the kids and spouses get to pick up the rivalry.</p>
-    <div class="tn-actions">${canJoin?'<a class="tn-join" href="#tn-volunteer">Count me in</a>':''}<a href="#tn-standings">Leaderboards ↓</a>${photos.length?'<a href="#tn-archive">Old T-NITE photos ↓</a>':''}</div></div>
+    <nav class="tn-actions" aria-label="On this page"><a class="tn-hero-btn tn-hero-primary" href="#tn-volunteer">${canJoin?'Count me in':'Sign-up info'}</a><a class="tn-hero-btn" href="#tn-standings">Leaderboards</a>${photos.length?'<a class="tn-hero-btn" href="#tn-archive">Old photos</a>':''}</nav></div>
     ${archiveFrame(config.heroPhoto,true)||'<div class="tn-stub" aria-hidden="true"><span>ADMIT<br>ALL FOUR</span><small>SECTION WARS / IIMA / ’06</small></div>'}</div>
     <div class="tn-chants" aria-hidden="true"><span>SECTION A</span><span>★</span><span>SECTION B</span><span>★</span><span>SECTION C</span><span>★</span><span>SECTION D</span></div></header>
     <div class="tn-paper" id="tn-standings"><p class="tn-label">01 / The scoreboards</p><h2>Who’s bringing the noise?</h2>

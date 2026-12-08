@@ -76,6 +76,7 @@ test('private interactive preview updates just the selected section, without sav
 test('organizer pilot advertises on their homepage only, finds eligible archive albums and shows portrait/co-lead',async()=>{
   const {sqlite,session,call}=setup();
   sqlite.exec("UPDATE tnite_state SET live=NULL,revision=revision+1; INSERT INTO tnite_editors VALUES(2),(3),(4); INSERT INTO tnite_reviewers VALUES(2),(3),(4);");
+  sqlite.prepare('INSERT INTO reunion_logistics(member,details,updated) VALUES(2,?,1)').run(JSON.stringify({spouse:'1',children:'2',spouseName:'Taylor Example',kids:[{name:'Riley Example'},{name:'Sam Example'}]}));
   const draft={teams:{A:{lead:'3',colead:'2'}},hero:'newTnite'};
   sqlite.prepare("UPDATE tnite_state SET draft=?,revision=revision+1,action='save'").run(JSON.stringify(draft));
   sqlite.prepare("INSERT INTO profile_fields(member,field,value) VALUES(3,'portraitObject','existing.jpg')").run();
@@ -105,6 +106,13 @@ test('organizer pilot advertises on their homepage only, finds eligible archive 
     assert.match(html,/\/media\/post\/newTnite\?w=768/);assert.match(html,/\/media\/post\/oldTnite\?w=480/);
     assert.doesNotMatch(html,/noTnite|otherPhoto/);
     assert.match(html,/action="\/tnite\/volunteer#tn-volunteer" method="post"/);assert.match(html,/Count us in/);
+    const nav=html.match(/<nav class="tn-actions"[^>]*>(.*?)<\/nav>/)?.[1];
+    assert.equal((nav?.match(/class="tn-hero-btn/g)||[]).length,3);
+    if(cookie===reviewers[0]){
+      for(const name of ['Taylor','Riley','Sam'])assert.match(html,new RegExp('>'+name+'</label>'));
+      assert.doesNotMatch(html,/Taylor Example|Riley Example|Sam Example/);
+    }else assert.doesNotMatch(html,/Taylor|Riley/);
+
   }
   for(const cookie of [guest,ordinaryAdmin]){
     assert.doesNotMatch(await body(await call('/',cookie)),/Enter the private preview|T-NITE WARS/);
@@ -112,13 +120,13 @@ test('organizer pilot advertises on their homepage only, finds eligible archive 
   }
   assert.equal((await call('/tnite')).headers.get('location'),'/signin?next=%2Ftnite');
   const demo=await body(await call('/tnite?try=1&section=B&self=1&spouse=1&kids=2&action=save',reviewers[0]));
-  row(demo,'volunteers','B',4);
+  row(demo,'volunteers','A',5);row(demo,'volunteers','B',0);
   const posted=await call('/tnite/volunteer',reviewers[0],{action:'save',section:'B',self:'1',note:'Do not include me in the URL'});
   assert.equal(posted.status,303);
   const after=posted.headers.get('location');
   assert.doesNotMatch(after,/note|include/i);
   const saved=await body(await call(after,reviewers[0]));
-  row(saved,'volunteers','B',1);assert.match(saved,/You’re on the board for Section B/);
+  row(saved,'volunteers','A',2);assert.match(saved,/You’re on the board for Section A/);
   assert.equal((await call('/tnite/volunteer',guest,{action:'save',section:'B',self:'1'})).status,404);
   assert.equal(sqlite.prepare('SELECT count(*) AS n FROM tnite_volunteers').get().n,0);
   assert.equal((await call('/tnite/studio',reviewers[0],{revision:'3',action:'publish',reviewed:'1'})).status,403);

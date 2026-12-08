@@ -1,5 +1,5 @@
 import {studio,catalog,settings,teaser} from './tnite-studio.mjs';
-import {standings,invitation,volunteerFamily,boundedVolunteer,volunteerChoice,configuredLeaders} from './tnite.mjs';
+import {standings,invitation,volunteerFamily,boundedVolunteer,volunteerChoice,configuredLeaders,volunteerNames} from './tnite.mjs';
 import {orientationRoute} from './orientation-admin.mjs';
 import {cleanPhoto} from './image-orientation.mjs';
 import {personalizeReminder,reminderScript} from './reunion-reminder.mjs';
@@ -625,7 +625,7 @@ async function route(req, env, record, setViewer, ctx) {
   const renderEdition=async(c,choices,section,draft,asAttendee=true,homePilot=false)=>{
     const leaders=configuredLeaders(c.teams,choices.people);
     const showOrganizer=(!draft||homePilot)&&await canOrganize();
-    const [stats,checks,record,options,entries]=await Promise.all([standings(all,leaders),whatsappCompletion(),draft?null:volunteerRecord(),
+    const [stats,checks,record,options,entries]=await Promise.all([standings(all,leaders),whatsappCompletion(),draft&&!homePilot?null:volunteerRecord(),
       showOrganizer?organizerRoster():[],showOrganizer?all('SELECT member,idea FROM tnite_organizer_lineup ORDER BY updated DESC'):[]]);
     const demo=draft&&env.TNITE_PREVIEW==='1'&&env.PREVIEW_DEMO==='1';
     if(demo){
@@ -645,10 +645,10 @@ async function route(req, env, record, setViewer, ctx) {
       Object.assign(s,{leaders:leaders.filter(p=>p.section===s.section).map(p=>({...p,portrait:portraits.find(r=>r.id===p.id)?.portrait})),
         message:t.cry,banter:t.banter,featured:t.acts,pictures:[photo(t.photo),photo(t.second)].filter(Boolean)});
     }
-    const attending=draft?asAttendee:!!record;
-    const family=draft?demoFamily:record?volunteerFamily(record):{alumni:0,spouses:0,kids:0};
+    const attending=draft&&!homePilot?asAttendee:!!record;
+    const family=draft&&!homePilot?demoFamily:record?volunteerFamily(record):{alumni:0,spouses:0,kids:0};
     let selection=boundedVolunteer({alumni:record?.signed_self,spouse:record?.signed_spouse,kids:record?.signed_kids,ideas:record?.ideas},family),notice='';
-    if(draft&&attending&&u.searchParams.has('try')){
+    if(draft&&attending&&section&&u.searchParams.has('try')){
       if(u.searchParams.get('action')==='clear')notice=homePilot?'Your sign-up was withdrawn.':'Preview reset. No sign-up was saved.';
       else{
         const picked=volunteerChoice(u.searchParams,family);
@@ -664,7 +664,7 @@ async function route(req, env, record, setViewer, ctx) {
     if(!draft&&attending&&u.searchParams.get('volunteer')==='saved'&&selection.alumni+selection.spouses+selection.kids)notice='You’re on the board for Section '+section+'.';
     if(!draft&&attending&&u.searchParams.get('volunteer')==='cleared'&&!(selection.alumni+selection.spouses+selection.kids))notice='Your sign-up was withdrawn.';
     return invitation(stats,section,attending,true,{...c,heroPhoto:photo(c.hero),archive:allowed?choices.photos:[]},draft,{
-      family,selection,notice,note:record?.note,sample:demo,homePilot,organizer:showOrganizer?{options,entries,leaders,saved:u.searchParams.get('organizer')}:null,
+      family,selection,notice,names:record?volunteerNames(record):{},note:record?.note,sample:demo,homePilot,organizer:showOrganizer?{options,entries,leaders,saved:u.searchParams.get('organizer')}:null,
       previewFields:field('section',section)+field('audience',attending?'attendee':'nonattendee')+field('width',u.searchParams.get('width')==='mobile'?'mobile':'Desktop')
     });
   };
@@ -676,7 +676,7 @@ async function route(req, env, record, setViewer, ctx) {
     if(post)return missing();
     if(tnState?.review_only && tnState.can_review){
       const choices=await catalog(all);
-      const section=['A','B','C','D'].includes(u.searchParams.get('section'))?u.searchParams.get('section'):(await ownSection()||'A');
+      const section=await ownSection();
       const build=await renderEdition(settings(tnState.draft,choices.photos),choices,section,true,true,true);
       return renderPage('T-NITE Wars',build,member,{home:true,active:'/reunion'});
     }
@@ -686,11 +686,12 @@ async function route(req, env, record, setViewer, ctx) {
   if(path==='/tnite/volunteer'){
     if(!post)return missing();
     if(tnState.review_only&&tnState.can_review){
-      const f=await data(),action=f.get('action'),section=String(f.get('section')||'');
-      if(!['A','B','C','D'].includes(section))return invalid('Choose your section.');
+      const f=await data(),action=f.get('action');
+      const [section,record]=await Promise.all([ownSection(),volunteerRecord()]);
+      if(!section||!record)return new Response('Only confirmed attendees with a section can sign up.',{status:403});
       const params=new URLSearchParams({try:'1',section,action});
       if(action==='save'){
-        const choice=volunteerChoice(f,demoFamily);
+        const choice=volunteerChoice(f,volunteerFamily(record));
         if(!choice||!(choice.alumni+choice.spouses+choice.kids)||String(f.get('note')??'').trim().length>300)return invalid('Choose at least one attending family member and use at most 300 characters for the optional note.');
         if(choice.alumni)params.set('self','1');
         if(choice.spouses)params.set('spouse','1');
