@@ -21,29 +21,36 @@ const validCover=id=>/^[a-z0-9_-]{1,128}$/i.test(id);
 const noStore={'Cache-Control':'private, no-store'};
 async function searchCovers(all,url,me) {
   const q=(url.searchParams.get('q')||'').trim().slice(0,80);
+  const story=(url.searchParams.get('story')||'').slice(0,90);
   const tokens=q.toLowerCase().split(/\s+/).filter(Boolean).slice(0,4);
   const page=Math.min(9,Math.max(0,Math.trunc(Number(url.searchParams.get('page'))||0)));
   const rows=await all(`SELECT u.id,p.id AS post,${coverTitle} AS title,substr(u.caption,1,180) AS caption
     ${coverJoin} LEFT JOIN topics tp ON tp.id=p.topic
-    WHERE ${access} AND ${coverAllowed}
+    WHERE (${access} OR EXISTS(SELECT 1 FROM literary_articles story
+      JOIN literary_review_articles preview ON preview.slug=story.slug
+      JOIN literary_access mode ON mode.id=1 AND mode.audience='reviewers'
+      WHERE story.slug=? AND story.author=?)) AND ${coverAllowed}
     AND NOT EXISTS(SELECT 1 FROM json_each(?) term WHERE instr(lower(
       coalesce(a.title,'')||' '||coalesce(substr(p.body,1,1000),'')||' '||coalesce(u.caption,'')||' '||coalesce(tp.title,'')),term.value)=0)
     ORDER BY CASE WHEN a.cover=u.id THEN 0 ELSE 1 END,p.created DESC,p.id,u.id
-    LIMIT ? OFFSET ?`,me,JSON.stringify(tokens),coverPageSize+1,page*coverPageSize);
+    LIMIT ? OFFSET ?`,me,story,me,JSON.stringify(tokens),coverPageSize+1,page*coverPageSize);
   return Response.json({photos:rows.slice(0,coverPageSize),hasMore:page<9&&rows.length>coverPageSize}, {headers:noStore});
 }
-export function coverPicker(selected=null){
-  return `<fieldset class="lsd-cover-picker" data-lsd-cover hidden>
+export function coverPicker(selected=null,{story=''}={}){
+  return `<fieldset class="lsd-cover-picker" data-lsd-cover${story?` data-cover-story="${e(story)}"`:''} hidden>
     <legend>Cover image <span>(optional)</span></legend>
     <p>Choose a photo already in the batch Memories archive.</p>
     <input type="hidden" name="cover" value="${e(selected?.id||'')}">
-    <div class="lsd-cover-tools"><label>Find an album or photo<input type="search" maxlength="80" placeholder="e.g. T-Nite or Placecom" data-cover-query></label>
-      <button type="button" data-cover-search>Search</button></div>
     <div class="lsd-cover-selected" data-cover-selected${selected?'':' hidden'}><span data-cover-preview>${selected?`<img src="/media/post/${encodeURIComponent(selected.id)}?w=256" alt=""><strong>${e(selected.title)}</strong>`:''}</span><button type="button" data-cover-clear>Remove cover</button></div>
+    <details class="lsd-cover-browser" data-cover-browser${selected?'':' open'}>
+      <summary data-cover-toggle>${selected?'Change cover':'Find a cover photo'}</summary>
+      <div class="lsd-cover-tools"><label>Find an album or photo<input type="search" maxlength="80" placeholder="e.g. T-Nite or Placecom" data-cover-query></label>
+        <button type="button" data-cover-search>Search</button></div>
+      <ul class="lsd-cover-results" data-cover-results aria-label="Matching archive photos"></ul>
+      <button type="button" data-cover-more hidden>More photos</button>
+    </details>
     <p role="status" data-cover-status></p>
-    <ul class="lsd-cover-results" data-cover-results aria-label="Matching archive photos"></ul>
-    <button type="button" data-cover-more hidden>More photos</button>
-  </fieldset><script src="${coverScript}" defer></script>`;
+  </fieldset><script src="${coverScript}${story?'?story='+encodeURIComponent(story):''}" defer></script>`;
 }
 function photoMarkup(photo) {
   return `<figure class="lsd-reviewed-cover"><img src="/media/post/${encodeURIComponent(photo.id)}?w=480" alt="${e(photo.caption||photo.title)}">
@@ -56,6 +63,7 @@ const pickerSource=String.raw`(() => {
   const query=get('[data-cover-query]'), results=get('[data-cover-results]'), more=get('[data-cover-more]');
   const status=get('[data-cover-status]'), selected=get('[data-cover-selected]'), preview=get('[data-cover-preview]');
   const field=get('input[name="cover"]');
+  const browser=get('[data-cover-browser]'), toggle=get('[data-cover-toggle]');
   const button=get('[data-cover-search]');
   const create=(tag,label)=>{const el=document.createElement(tag);if(label)el.textContent=label;return el;};
   const picture=photo=>{
@@ -67,9 +75,14 @@ const pickerSource=String.raw`(() => {
   };
   let request=0,page=0,term='';
   const select=photo=>{
+    ++request;
+    more.disabled=false;
     field.value=photo.id;
     preview.replaceChildren(picture(photo),create('strong',photo.title));
     selected.hidden=false;
+    browser.open=false;
+    toggle.textContent='Change cover';
+    toggle.focus();
     status.textContent='Cover selected: '+photo.title;
   };
   const search=async append=>{
@@ -80,7 +93,9 @@ const pickerSource=String.raw`(() => {
     if(!append)more.hidden=true;
     more.disabled=true;
     try{
-      const res=await fetch('/lsd/cover-search?'+new URLSearchParams({q:term,page:String(offset)}),{cache:'no-store'});
+      const params=new URLSearchParams({q:term,page:String(offset)});
+      if(root.dataset?.coverStory)params.set('story',root.dataset.coverStory);
+      const res=await fetch('/lsd/cover-search?'+params,{cache:'no-store'});
       if(!res.ok)throw new Error('search unavailable');
       const data=await res.json();
       if(seq!==request)return;
@@ -111,6 +126,7 @@ const pickerSource=String.raw`(() => {
   more.addEventListener('click',()=>search(true));
   get('[data-cover-clear]').addEventListener('click',()=>{
     field.value='';preview.replaceChildren();selected.hidden=true;
+    browser.open=true;toggle.textContent='Find a cover photo';
     query.focus();status.textContent='Cover removed.';
   });
 })();`;

@@ -1,3 +1,4 @@
+import {literaryMemorySearch,literaryMemoryPickerScript} from './lsd-memory-picker.mjs';
 import {literaryStoryEditor} from './lsd-story-edit.mjs';
 import {parseLiteraryIds,readMemoryLinks} from './lsd-memory-links.mjs';
 import {literaryArchivePostAllowed} from './lsd-media-policy.mjs';
@@ -870,12 +871,21 @@ async function route(req, env, record, setViewer, ctx) {
   const literaryPath=path.match(/^\/lsd(?:\/([a-z0-9-]{1,90})(\/edit)?)?$/);
   if(literaryPath){
     const [,slug,editing]=literaryPath;
-    if(!editing && ['contribute','review','cover-search','cover-picker-js'].includes(slug)){
+    const pickerRoute=['cover-search','cover-picker-js','memory-search','memory-picker-js'].includes(slug);
+    if(!editing && (pickerRoute||['contribute','review'].includes(slug))){
       const access=await one(`SELECT s.audience, EXISTS(SELECT 1 FROM literary_reviewers WHERE member=?) AS editor
         FROM literary_access s WHERE s.id=1`,me);
-      const accessible=!!access&&(access.audience==='members'||(access.audience==='reviewers'&&!!access.editor));
+      const issueAllowed=!!access&&(access.audience==='members'||(access.audience==='reviewers'&&!!access.editor));
+      const story=pickerRoute?u.searchParams.get('story')??'':'';
+      const ownPicker=!issueAllowed&&pickerRoute&&/^[a-z0-9-]{1,90}$/.test(story)&&
+        !!await one(`SELECT 1 AS allowed FROM literary_articles a WHERE a.slug=? AND ${literaryAuthorPreview}`,story,me);
+      const accessible=issueAllowed||ownPicker;
+      if(slug==='memory-search'||slug==='memory-picker-js'){
+        if(post||!accessible)return missing();
+        return slug==='memory-search'?literaryMemorySearch({req,all,accessible}):literaryMemoryPickerScript();
+      }
       return await literaryActions({path,post,req,me,db,one,all,sql,show,redirect,missing,invalid,
-        editor:accessible&&!!access.editor,accessible}) ?? missing();
+        editor:issueAllowed&&!!access.editor,accessible}) ?? missing();
     }
     if(post&&!editing)return missing();
     const base=`FROM literary_articles a JOIN roster r ON r.id=a.author ${seedJoin}
@@ -907,7 +917,11 @@ async function route(req, env, record, setViewer, ctx) {
     if(!summary)return missing();
     const article={...summary,cover:parseCover(summary),linkIds:parseLiteraryIds(summary.links),
       canEdit:summary.author===me||!!summary.editor||(summary.audience==='members'&&admin)};
-    if(editing)return literaryStoryEditor({req,post,article,canEdit:article.canEdit,me,admin,db,one,all,sql,show,redirect,missing,invalid});
+    if(editing){
+      if(!article.canEdit)return missing();
+      if(!post)article.linkedMemories=await readMemoryLinks(all,article.linkIds);
+      return literaryStoryEditor({req,post,article,canEdit:true,me,admin,db,one,all,sql,show,redirect,missing,invalid});
+    }
     const [photos,linkedMemories,entries]=await Promise.all([
       literaryPhotos(all,article),readMemoryLinks(all,article.linkIds),
       summary.inIssue?all(`SELECT a.slug,a.title FROM literary_articles a WHERE ${literaryVisible} ORDER BY a.position,a.slug`,me):[]
