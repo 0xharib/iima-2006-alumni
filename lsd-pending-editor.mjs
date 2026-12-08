@@ -1,8 +1,7 @@
 import {escape as e,field} from './views.mjs';
 import {allowedCover,coverPicker,findLiteraryCover} from './lsd-submissions.mjs';
-import {checkMemoryLinks,parseLiteraryIds,readMemoryLinks} from './lsd-memory-links.mjs';
+import {checkMemoryLinks,parseLiteraryIds,readMemoryLinks,memoryLinkJoin,memoryLinkVisible} from './lsd-memory-links.mjs';
 import {storyMemoryPicker} from './lsd-memory-picker.mjs';
-import {literaryArchivePostAllowed} from './lsd-media-policy.mjs';
 
 const queue='/lsd/review';
 const validEntry=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -10,8 +9,7 @@ const editorAcl=`EXISTS(SELECT 1 FROM literary_access access JOIN members viewer
   WHERE access.id=1 AND (EXISTS(SELECT 1 FROM literary_reviewers er WHERE er.member=viewer.id)
     OR (access.audience='members' AND viewer.role='admin')))`;
 const validLinks=`SELECT COALESCE(json_group_array(id),'[]') FROM (
-  SELECT p.id FROM json_each(?) entry JOIN posts p ON p.id=entry.value LEFT JOIN memory_albums a ON a.post=p.id
-  WHERE ${literaryArchivePostAllowed('p','a')} ORDER BY CAST(entry.key AS INTEGER)
+  SELECT j.value AS id ${memoryLinkJoin} WHERE ${memoryLinkVisible} ORDER BY CAST(j.key AS INTEGER)
 )`;
 const claim=`EXISTS(SELECT 1 FROM literary_pending_revisions v WHERE v.submission=? AND v.revision=?)`;
 const noStore={'Cache-Control':'private, no-store'};
@@ -95,16 +93,17 @@ export async function literaryPendingEditor({entry,action=null,fields=null,me,db
     jobs.push(
       sql(`INSERT INTO literary_articles(slug,author,title,deck,category,body,photos,position,published)
         SELECT ?,sub.author,sub.title,sub.deck,'Contributed writing',sub.body,
-          CASE WHEN c.photo IS NULL THEN '[]' ELSE json_array(c.photo) END,
+          '[]',
           (SELECT COALESCE(MAX(position),0)+1 FROM literary_articles),
           EXISTS(SELECT 1 FROM literary_access WHERE id=1 AND audience='members')
-        FROM literary_submissions sub LEFT JOIN literary_submission_covers c ON c.submission=sub.id
+        FROM literary_submissions sub
         WHERE sub.id=? AND sub.state='pending' AND ${claim}`,slug,entry,...guarded),
       sql(`INSERT INTO literary_review_articles(slug) SELECT slug FROM literary_articles WHERE slug=? AND ${claim}`,slug,...guarded),
       sql(`INSERT INTO literary_story_metadata(slug,links,cover)
-        SELECT story.slug,coalesce(sl.links,'[]'),json_extract(story.photos,'$[0]')
+        SELECT story.slug,coalesce(sl.links,'[]'),c.photo
         FROM literary_articles story LEFT JOIN literary_submission_links sl ON sl.submission=?
-        WHERE story.slug=? AND ${claim}`,entry,slug,...guarded),
+        LEFT JOIN literary_submission_covers c ON c.submission=?
+        WHERE story.slug=? AND ${claim}`,entry,entry,slug,...guarded),
       sql(`UPDATE literary_submissions SET state='accepted',reviewer=?,reviewed=?,article_slug=?
         WHERE id=? AND state='pending' AND ${claim}`,me,Date.now(),slug,entry,...guarded)
     );

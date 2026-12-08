@@ -117,7 +117,7 @@ test('cover picker takes only visible, in-album Memories photos and preserves re
   assert.equal(sqlite.prepare('SELECT count(*) n FROM literary_submissions').get().n,0);
 });
 
-test('review stores valid chosen cover first and safely falls back when removed',async()=>{
+test('review preserves a valid chosen cover without introducing a related gallery',async()=>{
   const {sqlite,send}=desk();
   archive(sqlite);
   for(const [id,remove] of [['cover-ok',false],['cover-later',true]]){
@@ -133,8 +133,9 @@ test('review stores valid chosen cover first and safely falls back when removed'
     }
     const result=await send('/lsd/review',{me:1,editor:true,params:{entry:draft.id,action:'approve'}});
     assert.equal(result.status,303);
-    const story=sqlite.prepare('SELECT photos,published FROM literary_articles WHERE title=?').get(id);
-    assert.deepEqual(JSON.parse(story.photos),remove?[]:[id]);
+    const story=sqlite.prepare('SELECT photos,published,meta.cover FROM literary_articles a JOIN literary_story_metadata meta ON meta.slug=a.slug WHERE title=?').get(id);
+    assert.deepEqual(JSON.parse(story.photos),[]);
+    assert.equal(story.cover,remove?null:id);
     assert.equal(story.published,1);
   }
 });

@@ -61,7 +61,7 @@ test('named reviewer can edit before publishing, without changing the byline or 
   assert.equal(article.author,2);
   assert.equal(article.title,'Including last edit');
   assert.deepEqual(JSON.parse(article.body),['Final copy.','Second paragraph.\nHard wrap preserved.']);
-  assert.deepEqual(JSON.parse(article.photos),['cover']);
+  assert.deepEqual(JSON.parse(article.photos),[]);
   assert.equal(article.published,0);
   assert.equal(sqlite.prepare('SELECT slug FROM literary_review_articles').get().slug,slug);
   const meta=sqlite.prepare('SELECT links,cover FROM literary_story_metadata WHERE slug=?').get(slug);

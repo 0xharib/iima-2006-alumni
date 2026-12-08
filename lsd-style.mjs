@@ -130,6 +130,9 @@ export const lsdCSS = `
 .lsd-memory-tools label{font-size:.88rem}
 .lsd-editor .lsd-memory-picker .lsd-memory-list{list-style:none;padding:0;margin:0}
 .lsd-memory-list li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:.6rem;align-items:center;padding:.4rem 0;border-bottom:1px solid var(--line)}
+.lsd-memory-album-photos{grid-column:1/-1;padding:.3rem .1rem}
+.lsd-memory-album-photos summary{cursor:pointer;color:var(--brick);font:700 .9rem var(--sans)}
+.lsd-memory-album-photos ul{padding-left:.5rem!important}
 .lsd-memory-list small{display:block;color:var(--muted);font:620 .74rem/1.3 var(--sans)}
 .lsd-memory-list a{display:block;overflow-wrap:anywhere;font:680 .88rem/1.3 var(--sans)}
 .lsd-memory-list .lsd-memory-thumb{width:3.4rem;height:2.55rem;object-fit:cover;border:1px solid var(--line);border-radius:var(--r-sm)}

@@ -197,3 +197,50 @@ test('linked story memories reuse the feed cards for albums, photos with text, a
   assert.match(story,/data-dialog-content/);
   assert.doesNotMatch(story,/Related memories|Do not show this|Another contact sheet/);
 });
+
+test('Rejoy search matches the same author and tags as Memories; link one album photo without the rest',async()=>{
+  const {sqlite,call,session}=fixture();
+  const editor=await session(1,'d0d0');
+  sqlite.exec(`
+    INSERT INTO roster VALUES(3,'B. R. Rejoy Kurup','D3','Odie');
+    INSERT INTO literary_reviewers VALUES(1);
+    INSERT INTO literary_articles VALUES('ode',3,'Ode','','Poetry','["My poem"]','[]',1,0);
+    INSERT INTO literary_review_articles VALUES('ode');
+    INSERT INTO posts(id,author,body,created,hidden) VALUES
+      ('by-rejoy',3,'Dorm reunion',3,0),('rejoy-tag',2,'Class party',2,0),('photo-only',2,'Another album',1,0),('hidden-attic',3,'Hidden',4,1);
+    INSERT INTO memory_about VALUES('rejoy-tag','person','3');
+    INSERT INTO uploads VALUES
+      ('cover',3,'o1','image/jpeg','01','','by-rejoy',0),
+      ('chosen',3,'o2','image/jpeg','02','The chosen photo','by-rejoy',0),
+      ('tag-image',2,'o3','image/jpeg','03','','rejoy-tag',0),
+      ('unlisted',3,'o4','image/jpeg','04','','by-rejoy',0),
+      ('photo-tagged',2,'o5','image/jpeg','05','','photo-only',0),
+      ('photo-untagged',2,'o6','image/jpeg','06','','photo-only',0);
+    INSERT INTO photo_tags(post,media,kind,target) VALUES('photo-only','post/photo-tagged','person','3');
+    INSERT INTO memory_albums VALUES('by-rejoy','Dorm reunion','cover','["cover","chosen"]'),
+      ('photo-only','Another album','photo-untagged','["photo-untagged","photo-tagged"]');
+  `);
+  const feed=await body(await call('/memories?q=rejoy',editor));
+  assert.match(feed,/data-post="by-rejoy"/);
+  assert.match(feed,/data-post="rejoy-tag"/);
+  const picks=await (await call('/lsd/cover-search?q=rejoy&story=ode',editor)).json();
+  assert.deepEqual(new Set(picks.photos.map(x=>x.id)),new Set(['cover','chosen','tag-image','photo-tagged']));
+  const memories=await (await call('/lsd/memory-search?q=rejoy&story=ode',editor)).json();
+  assert.deepEqual(memories.memories.map(x=>x.post),['by-rejoy','rejoy-tag','photo-only']);
+  const photos=await (await call('/lsd/memory-search?album=by-rejoy&story=ode',editor)).json();
+  assert.deepEqual(photos.photos.map(x=>x.ref),['by-rejoy~cover','by-rejoy~chosen']);
+  const onePhoto={title:'Ode',body:'My poem',revision:'',cover:'',original_cover:'',
+    memory_links:'/posts/by-rejoy#photo-post-chosen'};
+  for(const link of ['/posts/by-rejoy#photo-post-tag-image','/posts/by-rejoy#photo-post-unlisted']){
+    assert.equal((await call('/lsd/ode/edit',editor,{...onePhoto,memory_links:link})).status,400);
+  }
+  assert.equal((await call('/lsd/ode/edit',editor,onePhoto)).status,303);
+  const edit=await body(await call('/lsd/ode/edit',editor));
+  assert.match(edit,/data-memory-id="by-rejoy~chosen"[\s\S]*The chosen photo/);
+  const story=await body(await call('/lsd/ode',editor));
+  assert.match(story,/Linked memories[\s\S]*\/media\/post\/chosen/);
+  assert.match(story,/href="\/posts\/by-rejoy#photo-post-chosen"/);
+  assert.doesNotMatch(story,/\/media\/post\/cover|Related memories|album-collage/);
+  sqlite.exec("INSERT INTO removed_album_photos VALUES('chosen',15)");
+  assert.doesNotMatch(await body(await call('/lsd/ode',editor)),/Linked memories|\/media\/post\/chosen/);
+});

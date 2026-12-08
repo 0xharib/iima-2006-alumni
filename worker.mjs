@@ -1,3 +1,4 @@
+import {memorySearchPredicate,memorySearchArgs} from './memory-search.mjs';
 import {serveMemoryVideo} from './memory-video.mjs';
 import {literaryMemorySearch,literaryMemoryPickerScript} from './lsd-memory-picker.mjs';
 import {literaryStoryEditor} from './lsd-story-edit.mjs';
@@ -509,24 +510,12 @@ async function route(req, env, record, setViewer, ctx) {
     return servePhoto(env,row,req,false,ctx);
   }
   async function feed(size, q='') {
-    const photoBonus = `CASE WHEN EXISTS(SELECT 1 FROM active_uploads up WHERE up.post=p.id)
-      OR EXISTS(SELECT 1 FROM photos ph WHERE ph.submission=p.origin) THEN 604800000 ELSE 0 END`;
     const before = Number(u.searchParams.get('before')) || Number.MAX_SAFE_INTEGER;
     const cursor = u.searchParams.get('cursor') || '';
-    const search = `AND (instr(lower(p.body||' '||r.name||' '||r.nickname||' '||coalesce(subject.name,'')||' '||coalesce(subject.nickname,'')||' '||coalesce(t.title,'')||' '||coalesce((SELECT title FROM memory_albums WHERE post=p.id),'')),lower(?))>0
-      OR EXISTS(SELECT 1 FROM comments c WHERE c.post=p.id AND c.hidden=0 AND instr(lower(c.body),lower(?))>0)
-      OR EXISTS(SELECT 1 FROM tags tg JOIN roster tr ON tr.id=tg.member WHERE tg.post=p.id AND tg.status='accepted' AND instr(lower(tr.name||' '||tr.nickname),lower(?))>0)
-      OR EXISTS(SELECT 1 FROM memory_about ma LEFT JOIN roster ar ON ma.kind='person' AND ma.target=CAST(ar.id AS TEXT)
-        AND NOT EXISTS(SELECT 1 FROM muted_subjects ms WHERE ms.post=p.id)
-        LEFT JOIN topics at ON ma.kind='topic' AND ma.target=at.id AND at.hidden=0 AND at.redirect IS NULL
-        WHERE ma.post=p.id AND instr(lower(coalesce(ar.name,'')||' '||coalesce(ar.nickname,'')||' '||coalesce(at.title,'')),lower(?))>0)
-      OR EXISTS(SELECT 1 FROM active_uploads a WHERE a.post=p.id AND instr(lower(a.caption),lower(?))>0)
-      OR EXISTS(SELECT 1 FROM photos ph WHERE ph.submission=p.origin AND instr(lower(ph.caption),lower(?))>0)
-      OR (lower(?) IN ('photo','photos') AND ((${photoBonus})>0)))`;
     const rows = await posts(`(p.created<? OR (p.created=? AND p.id<?))
       AND NOT EXISTS(SELECT 1 FROM roster memorial WHERE lower(trim(memorial.name))='sachin kumar suman'
-        AND ${aboutPerson('memorial.id')} AND NOT EXISTS(SELECT 1 FROM muted_subjects ms WHERE ms.post=p.id)) ${q?search:''}`,
-      [before,before,cursor,...(q?Array(7).fill(q):[])],size+1,'p.created DESC,p.id DESC');
+        AND ${aboutPerson('memorial.id')} AND NOT EXISTS(SELECT 1 FROM muted_subjects ms WHERE ms.post=p.id)) ${q?`AND ${memorySearchPredicate()}`:''}`,
+      [before,before,cursor,...(q?memorySearchArgs(q):[])],size+1,'p.created DESC,p.id DESC');
     const more = rows.length>size;
     if (more) rows.pop();
     const last=rows.at(-1);
@@ -916,7 +905,10 @@ async function route(req, env, record, setViewer, ctx) {
         OR (?=1 AND EXISTS(SELECT 1 FROM literary_access WHERE id=1 AND audience='members'))`,me,+admin);
       return renderPage('Literary Symposium Desk',literaryDesk(entries,{canReview}),member,{home:true,active:'/'});
     }
-    const summary=await one(`SELECT ${fields},a.body,a.photos,meta.links,coalesce(meta.revision,'') AS revision,meta.cover AS coverId,
+    const summary=await one(`SELECT ${fields},a.body,a.photos,meta.links,
+      (json_array_length(a.photos)>0 AND NOT EXISTS(
+        SELECT 1 FROM literary_submissions legacy_check WHERE legacy_check.article_slug=a.slug
+      )) AS legacy_gallery,coalesce(meta.revision,'') AS revision,meta.cover AS coverId,
       (SELECT json_group_array(post) FROM literary_photo_exclusions WHERE slug=a.slug) AS excludedPosts,
       (SELECT audience FROM literary_access WHERE id=1) AS audience,
       EXISTS(SELECT 1 FROM literary_reviewers WHERE member=?) AS editor,
@@ -930,16 +922,21 @@ async function route(req, env, record, setViewer, ctx) {
       if(!post)article.linkedMemories=await readMemoryLinks(all,article.linkIds);
       return literaryStoryEditor({req,post,article,canEdit:true,me,admin,db,one,all,sql,show,redirect,missing,invalid});
     }
-    const [photos,linkedMemories,entries]=await Promise.all([
-      literaryPhotos(all,article),article.linkIds.length?posts(
-        `p.id IN (SELECT value FROM json_each(?)) AND EXISTS(
-          SELECT 1 FROM (SELECT (SELECT title FROM memory_albums WHERE post=p.id) AS title) ma
-          WHERE ${literaryArchivePostAllowed('p','ma')})`,
-        [JSON.stringify(article.linkIds)],article.linkIds.length):[],
+    const [photos,links,entries]=await Promise.all([
+      summary.legacy_gallery?literaryPhotos(all,article):[],readMemoryLinks(all,article.linkIds),
       summary.inIssue?all(`SELECT a.slug,a.title FROM literary_articles a WHERE ${literaryVisible} ORDER BY a.position,a.slug`,me):[]
     ]);
-    const linksById=new Map(linkedMemories.map(row=>[row.id,row]));
-    article.linkedMemories=article.linkIds.map(id=>linksById.get(id)).filter(Boolean);
+    const ids=[...new Set(links.map(link=>link.post))];
+    const linkedRows=ids.length?await posts('p.id IN (SELECT value FROM json_each(?))',[JSON.stringify(ids)],ids.length):[];
+    const linksById=new Map(linkedRows.map(row=>[row.id,row]));
+    article.linkedMemories=links.flatMap(link=>{
+      const row=linksById.get(link.post);
+      if(!row)return [];
+      if(!link.photo)return [row];
+      return [{...row,video_label:null,photo_scope:'post/'+link.photo,
+        album_photo_total:JSON.parse(row.collage_photos||'[]').length,album_cover:null,
+        collage_photos:JSON.stringify(['post/'+link.photo]),linked_tags:'[]',body:link.title}];
+    });
     const purpose=(req.headers.get('Sec-Purpose')||'')+' '+(req.headers.get('Purpose')||'');
     const automated=/bot|crawler|spider|preview|whatsapp|facebookexternalhit/i.test(req.headers.get('User-Agent')||'');
     if(!automated&&!/prefetch|prerender/i.test(purpose)){

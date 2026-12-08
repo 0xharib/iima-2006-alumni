@@ -1,7 +1,8 @@
+import {memoryPickerFilter} from './memory-search.mjs';
 import {escape as e} from './views.mjs';
 import {literaryPendingEditor} from './lsd-pending-editor.mjs';
 import {literaryArchivePostAllowed} from './lsd-media-policy.mjs';
-import {checkMemoryLinks, memoryLinksField, readMemoryLinks} from './lsd-memory-links.mjs';
+import {checkMemoryLinks, memoryLinksField, readMemoryLinks, memoryLinkJoin, memoryLinkVisible} from './lsd-memory-links.mjs';
 
 const contribute='/lsd/contribute', review='/lsd/review';
 const coverSearch='/lsd/cover-search', coverScript='/lsd/cover-picker-js';
@@ -10,8 +11,6 @@ const coverAllowed=`u.type IN ('image/jpeg','image/png','image/webp')
   AND ${literaryArchivePostAllowed('p','a')}
   AND (a.post IS NULL OR EXISTS(SELECT 1 FROM json_each(a.photo_order) entry WHERE entry.value=u.id))`;
 export const allowedCover=`SELECT u.id ${coverJoin} WHERE ${coverAllowed} AND u.id=?`;
-const approvedLinkJoin=`FROM json_each(?) entry JOIN posts mp ON mp.id=entry.value LEFT JOIN memory_albums ma ON ma.post=mp.id`;
-const approvedLinkVisible=literaryArchivePostAllowed('mp','ma');
 const coverTitle=`COALESCE(a.title,nullif(substr(trim(p.body),1,80),''),'Campus memories')`;
 export async function findLiteraryCover(one,id) {
   if(typeof id!=='string'||!validCover(id))return null;
@@ -23,18 +22,17 @@ const noStore={'Cache-Control':'private, no-store'};
 async function searchCovers(all,url,me) {
   const q=(url.searchParams.get('q')||'').trim().slice(0,80);
   const story=(url.searchParams.get('story')||'').slice(0,90);
-  const tokens=q.toLowerCase().split(/\s+/).filter(Boolean).slice(0,4);
   const page=Math.min(9,Math.max(0,Math.trunc(Number(url.searchParams.get('page'))||0)));
+  const search=memoryPickerFilter(q,true);
   const rows=await all(`SELECT u.id,p.id AS post,${coverTitle} AS title,substr(u.caption,1,180) AS caption
-    ${coverJoin} LEFT JOIN topics tp ON tp.id=p.topic
+    ${coverJoin} JOIN roster r ON r.id=p.author LEFT JOIN roster subject ON subject.id=p.subject LEFT JOIN topics t ON t.id=p.topic
     WHERE (${access} OR EXISTS(SELECT 1 FROM literary_articles story
       JOIN literary_review_articles preview ON preview.slug=story.slug
       JOIN literary_access mode ON mode.id=1 AND mode.audience='reviewers'
       WHERE story.slug=? AND story.author=?)) AND ${coverAllowed}
-    AND NOT EXISTS(SELECT 1 FROM json_each(?) term WHERE instr(lower(
-      coalesce(a.title,'')||' '||coalesce(substr(p.body,1,1000),'')||' '||coalesce(u.caption,'')||' '||coalesce(tp.title,'')),term.value)=0)
+    ${search.sql}
     ORDER BY CASE WHEN a.cover=u.id THEN 0 ELSE 1 END,p.created DESC,p.id,u.id
-    LIMIT ? OFFSET ?`,me,story,me,JSON.stringify(tokens),coverPageSize+1,page*coverPageSize);
+    LIMIT ? OFFSET ?`,me,story,me,...search.args,coverPageSize+1,page*coverPageSize);
   return Response.json({photos:rows.slice(0,coverPageSize),hasMore:page<9&&rows.length>coverPageSize}, {headers:noStore});
 }
 export function coverPicker(selected=null,{story=''}={}){
@@ -45,7 +43,7 @@ export function coverPicker(selected=null,{story=''}={}){
     <div class="lsd-cover-selected" data-cover-selected${selected?'':' hidden'}><span data-cover-preview>${selected?`<img src="/media/post/${encodeURIComponent(selected.id)}?w=256" alt=""><strong>${e(selected.title)}</strong>`:''}</span><button type="button" data-cover-clear>Remove cover</button></div>
     <details class="lsd-cover-browser" data-cover-browser${selected?'':' open'}>
       <summary data-cover-toggle>${selected?'Change cover':'Find a cover photo'}</summary>
-      <div class="lsd-cover-tools"><label>Find an album or photo<input type="search" maxlength="80" placeholder="e.g. T-Nite or Placecom" data-cover-query></label>
+      <div class="lsd-cover-tools"><label>Find an album or photo<input type="search" maxlength="80" placeholder="e.g. Rejoy or Placecom" data-cover-query></label>
         <button type="button" data-cover-search>Search</button></div>
       <ul class="lsd-cover-results" data-cover-results aria-label="Matching archive photos"></ul>
       <button type="button" data-cover-more hidden>More photos</button>
@@ -108,7 +106,7 @@ const pickerSource=String.raw`(() => {
       });
       more.hidden=!data.hasMore;
       if(more.hidden&&append)query.focus();
-      status.textContent=results.children.length?results.children.length+' photos shown. Choose one for the cover.':'No photos found. Try an album name or a shorter search.';
+      status.textContent=results.children.length?results.children.length+' photos shown. Choose one for the cover.':'No matching cover photos. Try a name, album, or shorter search.';
     }catch{
       if(seq!==request)return;
       more.hidden=!append;
@@ -223,7 +221,7 @@ export async function literaryActions({path,post,req,me,db,one,all,sql,show,redi
       sql(`INSERT INTO literary_submissions(id,author,title,deck,body,submitted)
         SELECT ?,?,?,?,?,? WHERE ${access} AND (SELECT COUNT(*) FROM literary_submissions WHERE author=? AND state='pending')<8
         AND (?='' OR EXISTS(${allowedCover}))
-        AND (SELECT count(*) ${approvedLinkJoin} WHERE ${approvedLinkVisible})=?`,
+        AND (SELECT count(*) ${memoryLinkJoin} WHERE ${memoryLinkVisible})=?`,
         id,me,title,deck,JSON.stringify(paragraphs),Date.now(),me,me,cover,cover,linkData,links.length),
       sql(`INSERT INTO literary_submission_links(submission,links) SELECT id,? FROM literary_submissions WHERE id=?`,linkData,id),
       ...(cover?[sql(`INSERT INTO literary_submission_covers(submission,photo) SELECT id,? FROM literary_submissions WHERE id=?`,cover,id)]:[])
