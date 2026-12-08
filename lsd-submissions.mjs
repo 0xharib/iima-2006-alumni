@@ -196,7 +196,6 @@ function offlinePage(authors){
       <label>Piece<textarea name="body" rows="14" maxlength="30000" required></textarea></label>
       ${coverPicker()}
       ${storyMemoryPicker()}
-      <label class="lsd-consent"><input type="checkbox" name="consent" value="1" required> The author wrote this without AI and gave permission to share it in LSD under their name.</label>
       <div class="lsd-offline-controls">
         <button type="submit" name="action" value="publish-offline">Publish</button>
         <button type="submit" name="action" value="create-offline">Save draft</button>
@@ -214,7 +213,6 @@ function contributePage(entries,submitted) {
       <label>Your piece<textarea name="body" rows="14" maxlength="30000" placeholder="Separate paragraphs with a blank line." required></textarea></label>
       ${coverPicker()}
       ${memoryLinksField()}
-      <label class="lsd-consent"><input type="checkbox" name="consent" value="1" required> I wrote this piece myself, without AI. If accepted, it can appear in LSD under my name.</label>
       <button type="submit">Send to editors</button>
     </form>
     ${entries.length?`<h2>Your submissions</h2><ul class="lsd-submissions">${entries.map(s=>`<li><strong>${e(s.title)}</strong> <small>${e(status[s.state])}</small></li>`).join('')}</ul>`:''}`);
@@ -275,8 +273,6 @@ export async function literaryActions({path,post,req,me,db,one,all,sql,show,redi
     const title=get('title').trim(), deck=get('deck').trim();
     const draft=get('body').replace(/\r\n?/g,'\n').trim();
     if(!title||title.length>140||deck.length>240||!draft||draft.length>30000)return invalid('Enter a title and a piece within the stated limits.');
-    if(get('consent')!=='1')return invalid(offline?'Confirm the author’s permission and that they wrote the piece without AI.':
-      'Please confirm you wrote the piece yourself, without AI, and agree to share it.');
     const author=offline?Number(get('author')):me;
     if(offline&&(!/^[1-9]\d*$/.test(get('author'))||!Number.isSafeInteger(author)||
       !await one(`SELECT r.id ${availableAuthors} AND r.id=?`,author)))return invalid('Choose the author from the classmate list.');

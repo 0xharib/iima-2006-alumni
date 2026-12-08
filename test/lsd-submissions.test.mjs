@@ -22,10 +22,10 @@ test('queue protects pending writing and publishes to the current issue audience
   const {sqlite,send}=desk();
   assert.equal(await send('/lsd/bees-saal'),undefined);
   assert.equal((await send('/lsd/contribute',{accessible:false})).status,404);
-  assert.equal((await send('/lsd/contribute',{accessible:false,params:{title:'No',body:'No',consent:'1'}})).status,404);
-  assert.equal((await send('/lsd/contribute',{params:{title:'A memory',body:'Words'}})).status,400);
-  assert.equal((await send('/lsd/contribute',{params:{title:'A memory',body:'x'.repeat(30001),consent:'1'}})).status,400);
-  const post=await send('/lsd/contribute',{params:{title:'Campus <2006>',deck:'A few lines',body:'First\r\n \r\nSecond <p>newline\nkept</p>',consent:'1',author:1,slug:'overwrite'}});
+  assert.equal((await send('/lsd/contribute',{accessible:false,params:{title:'No',body:'No'}})).status,404);
+  assert.equal((await send('/lsd/contribute',{params:{title:'A memory',body:''}})).status,400);
+  assert.equal((await send('/lsd/contribute',{params:{title:'A memory',body:'x'.repeat(30001)}})).status,400);
+  const post=await send('/lsd/contribute',{params:{title:'Campus <2006>',deck:'A few lines',body:'First\r\n \r\nSecond <p>newline\nkept</p>',author:1,slug:'overwrite'}});
   assert.equal(post.status,303);
   assert.equal(post.headers.get('location'),'/lsd/contribute?submitted=1');
   const row=sqlite.prepare('SELECT * FROM literary_submissions').get();
@@ -58,7 +58,7 @@ test('queue protects pending writing and publishes to the current issue audience
 
 test('archive leaves no readable article',async()=>{
   const {sqlite,send}=desk();
-  await send('/lsd/contribute',{params:{title:'A memory',body:'Words',consent:'1'}});
+  await send('/lsd/contribute',{params:{title:'A memory',body:'Words'}});
   const id=sqlite.prepare('SELECT id FROM literary_submissions').get().id;
   assert.equal((await send('/lsd/review',{me:1,editor:true,params:{entry:id,action:'archive'}})).status,303);
   assert.equal(sqlite.prepare('SELECT state FROM literary_submissions').get().state,'archived');
@@ -92,7 +92,7 @@ test('cover picker takes only visible, in-album Memories photos and preserves re
   archive(sqlite);
   const screen=await (await send('/lsd/contribute')).text();
   assert.match(screen,/Cover image/);
-  assert.match(screen,/without AI/);
+  assert.doesNotMatch(screen,/name="consent"|type="checkbox"/);
   assert.doesNotMatch(screen,/One rule:/);
   assert.match(screen,/name="memory_links"/);
   assert.match(screen,/src="\/lsd\/cover-picker-js"/);
@@ -111,7 +111,7 @@ test('cover picker takes only visible, in-album Memories photos and preserves re
   assert.deepEqual((await (await send('/lsd/cover-search?q=plate+dinner')).json()).photos.map(p=>p.id),['cover-ok']);
   assert.deepEqual((await (await send('/lsd/cover-search?q=%27+or+1%3D1')).json()).photos,[]);
   for(const bad of ['cover-orphan','cover-removed','cover-movie','cover-notpub','cover-secret','cover-contacts','../../etc']){
-    const rejected=await send('/lsd/contribute',{params:{title:'Should not write',body:'Words',consent:'1',cover:bad}});
+    const rejected=await send('/lsd/contribute',{params:{title:'Should not write',body:'Words',cover:bad}});
     assert.equal(rejected.status,400,bad);
   }
   assert.equal(sqlite.prepare('SELECT count(*) n FROM literary_submissions').get().n,0);
@@ -121,7 +121,7 @@ test('review preserves a valid chosen cover without introducing a related galler
   const {sqlite,send}=desk();
   archive(sqlite);
   for(const [id,remove] of [['cover-ok',false],['cover-later',true]]){
-    const posted=await send('/lsd/contribute',{params:{title:id,body:'Words',consent:'1',cover:id}});
+    const posted=await send('/lsd/contribute',{params:{title:id,body:'Words',cover:id}});
     assert.equal(posted.status,303);
     const draft=sqlite.prepare('SELECT sub.id, c.photo FROM literary_submissions sub JOIN literary_submission_covers c ON c.submission=sub.id WHERE sub.title=?').get(id);
     assert.equal(draft.photo,id);
@@ -145,7 +145,7 @@ test('contributed Memories stay pending, are validated, and are rechecked in app
   archive(sqlite);
   sqlite.exec(`INSERT INTO posts(id,author,body,created) VALUES
     ('memory-first',2,'First memory',20),('memory-stale',2,'Stale memory',21),('memory-last',2,'Last memory',22)`);
-  const submit=memory_links=>send('/lsd/contribute',{params:{title:'With sources',body:'Words',consent:'1',cover:'cover-ok',memory_links}});
+  const submit=memory_links=>send('/lsd/contribute',{params:{title:'With sources',body:'Words',cover:'cover-ok',memory_links}});
   for(const invalid of ['https://elsewhere.test/posts/cover-open','/posts/cover-excluded','/posts/cover-hidden','/posts/cover-topic'])
     assert.equal((await submit(invalid)).status,400,invalid);
   assert.equal((await submit('/posts/memory-last\nhttps://iima-class-of-2006.in/posts/memory-stale\n/posts/memory-first')).status,303);

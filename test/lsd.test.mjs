@@ -109,9 +109,9 @@ test('submission through the site stays private until editor approval and then e
   const formPage=await body(await call('/lsd/contribute',writer));
   assert.match(formPage,/Contribute your writing/);
   assert.doesNotMatch(formPage,/Only one rule: no AI/);
-  assert.match(formPage,/I wrote this piece myself, without AI/);
+  assert.doesNotMatch(formPage,/name="consent"|type="checkbox"/);
   const saved=await call('/lsd/contribute',writer,{
-    title:'The old courtyard',deck:'An afternoon on campus',body:'We walked slowly across campus.',consent:'1',author:'1'
+    title:'The old courtyard',deck:'An afternoon on campus',body:'We walked slowly across campus.',author:'1'
   });
   assert.equal(saved.status,303);
   const row=sqlite.prepare('SELECT id,author,state FROM literary_submissions').get();
@@ -245,7 +245,7 @@ test('Rejoy search matches the same author and tags as Memories; link one album 
   assert.doesNotMatch(await body(await call('/lsd/ode',editor)),/Linked memories|\/media\/post\/chosen/);
 });
 
-test('an LSD editor can queue an offline piece for a classmate, with consent and the original byline',async()=>{
+test('an LSD editor can queue an offline piece for a classmate, with the original byline',async()=>{
   const {sqlite,call,session}=fixture();
   sqlite.exec(`
     INSERT INTO roster VALUES(3,'Offline Writer','D3','Poet'),(4,'Suspended Writer','D4',''),(5,'Unregistered Writer','D5','');
@@ -262,16 +262,15 @@ test('an LSD editor can queue an offline piece for a classmate, with consent and
   assert.match(form,/Offline Writer \(Poet\)/);
   assert.match(form,/Unregistered Writer/);
   assert.doesNotMatch(form,/Suspended Writer/);
-  assert.match(form,/gave permission to share it in LSD/);
+  assert.doesNotMatch(form,/name="consent"|type="checkbox"/);
   assert.equal((await call(url,siteAdmin)).status,404);
   assert.equal((await call(url,author)).status,404);
   assert.equal((await call('/lsd/review?offline-author-js=1',author)).status,404);
-  const data={action:'create-offline',author:'3',title:'An offline essay',body:'First line.\nSecond line.\n\nSecond paragraph.',consent:'1',
+  const data={action:'create-offline',author:'3',title:'An offline essay',body:'First line.\nSecond line.\n\nSecond paragraph.',
     cover:'offline-cover',memory_links:'/posts/offline-memory'};
   for(const viewer of [siteAdmin,author]){
     assert.equal((await call('/lsd/review',viewer,data)).status,404);
   }
-  assert.equal((await call('/lsd/review',editor,{...data,consent:''})).status,400);
   assert.equal((await call('/lsd/review',editor,{...data,author:'4'})).status,400);
   assert.equal(sqlite.prepare('SELECT count(*) AS n FROM literary_submissions').get().n,0);
   const response=await call('/lsd/review',editor,data);
@@ -303,7 +302,6 @@ test('an LSD editor can queue an offline piece for a classmate, with consent and
   assert.match(form,/value="create-offline">Save draft/);
   const direct={...data,action:'publish-offline',author:'5',title:'Direct from an offline author'};
   assert.equal((await call('/lsd/review',author,direct)).status,404);
-  assert.equal((await call('/lsd/review',editor,{...direct,consent:''})).status,400);
   const directResult=await call('/lsd/review',editor,direct);
   assert.equal(directResult.status,303);
   const directUrl=directResult.headers.get('Location');
