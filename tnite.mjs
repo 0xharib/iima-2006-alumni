@@ -64,7 +64,7 @@ function volunteer({own,attending,config,preview,family,selection,note,notice,pr
     ${preview?'<p class="tn-form-note">Try it here without signing anyone up. Family options in this preview are examples.</p>':
     `<label class="tn-note">Anything you’d like to do? <small>Optional · shared with your section lead and organizers</small><textarea name="note" rows="2" maxlength="300" placeholder="Sing, dance, help backstage…">${e(note||'')}</textarea></label>
     <p class="tn-form-note">Only counts appear on the leaderboard. Family options come from <a href="/reunion#reunion-details">your reunion details</a>.</p>`}
-    <div class="tn-form-actions"><button class="tn-join" name="action" value="save">${preview?'Try sign-up':picked?'Update our sign-up':'Count us in'} <span aria-hidden="true">↗</span></button>
+    <div class="tn-form-actions"><button class="tn-join" name="action" value="save">${preview?'Try sign-up':picked?'Update our sign-up':'Count us in'}</button>
     ${picked?`<button class="tn-remove" name="action" value="clear">${preview?'Reset example':'Withdraw our sign-up'}</button>`:''}</div>
   </form>`:''}</section>`;
 }
@@ -80,7 +80,7 @@ export function invitation(sections,own,attending,standalone,config,preview=fals
     <header class="tn-hero"><div class="tn-over"><span>IIMA · Class of ’06</span><span>Jaipur / 20-year reunion</span></div>
     <div class="tn-bill"><div><p class="tn-label">Four sections. One stage.</p><${heading} id="tn-title">T-NITE WARS<br><em>ARE BACK.</em></${heading}>
     <p class="tn-lede">Remember how seriously we took this? Good. A, B, C and D are back on the same stage. This time, the kids and spouses get to pick up the rivalry.</p>
-    <div class="tn-actions">${canJoin?'<a class="tn-join" href="#tn-volunteer">Count me in <span aria-hidden="true">↗</span></a>':''}<a href="#tn-standings">See the leaderboards ↓</a></div></div>
+    <div class="tn-actions">${canJoin?'<a class="tn-join" href="#tn-volunteer">Count me in</a>':''}<a href="#tn-standings">See the leaderboards ↓</a></div></div>
     ${archiveFrame(config.heroPhoto,true)||'<div class="tn-stub" aria-hidden="true"><span>ADMIT<br>ALL FOUR</span><small>SECTION WARS / IIMA / ’06</small></div>'}</div>
     <div class="tn-chants" aria-hidden="true"><span>SECTION A</span><span>★</span><span>SECTION B</span><span>★</span><span>SECTION C</span><span>★</span><span>SECTION D</span></div></header>
     <div class="tn-paper" id="tn-standings"><p class="tn-label">01 / The scoreboards</p><h2>Who’s bringing the noise?</h2>
