@@ -110,9 +110,12 @@ async function route(req, env, record, setViewer, ctx) {
   // The isolated preview is invitation-only; no production account or resources are used.
   if(env.PREVIEW_LABEL && env.MEMORIAL_PREVIEW_KEY){
     const access=req.headers.get('Cookie')?.match(/(?:^|;\s*)memorial-preview=([a-f0-9]+)/)?.[1];
-    if(path==='/preview-access' && u.searchParams.get('key')===env.MEMORIAL_PREVIEW_KEY)
-      return redirect('/',{'Set-Cookie':'memorial-preview='+env.MEMORIAL_PREVIEW_KEY+'; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=86400','Referrer-Policy':'no-referrer'});
-    if(access!==env.MEMORIAL_PREVIEW_KEY)return new Response('Private preview. Use your invitation link.',{status:403});
+    const keys=[env.MEMORIAL_PREVIEW_KEY];
+    if(env.TNITE_PREVIEW==='1'&&env.PREVIEW_DEMO==='1'&&env.TNITE_REVIEW_KEY)keys.push(env.TNITE_REVIEW_KEY);
+    const invite=u.searchParams.get('key');
+    if(!post&&path==='/preview-access'&&keys.includes(invite))
+      return redirect('/',{'Set-Cookie':'memorial-preview='+invite+'; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=86400','Referrer-Policy':'no-referrer','Cache-Control':'no-store'});
+    if(!keys.includes(access))return new Response('Private preview. Use your invitation link.',{status:403});
   }
   const sql = (query, ...args) => db.prepare(query).bind(...args);
   const one = (query, ...args) => sql(query,...args).first();
