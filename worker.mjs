@@ -1,3 +1,4 @@
+import {literaryArchivePostAllowed} from './lsd-media-policy.mjs';
 import {literaryActions} from './lsd-submissions.mjs';
 import {literaryPhotos} from './lsd-related.mjs';
 import {literaryTeaser,literaryDesk,literaryArticle,literaryProfile} from './lsd.mjs';
@@ -863,7 +864,7 @@ async function route(req, env, record, setViewer, ctx) {
   const literaryPath=path.match(/^\/lsd(?:\/([a-z0-9-]{1,90}))?$/);
   if(literaryPath){
     const slug=literaryPath[1];
-    if(['contribute','review'].includes(slug)){
+    if(['contribute','review','cover-search','cover-picker-js'].includes(slug)){
       const access=await one(`SELECT s.audience, EXISTS(SELECT 1 FROM literary_reviewers WHERE member=?) AS editor
         FROM literary_access s WHERE s.id=1`,me);
       const accessible=!!access&&(access.audience==='members'||(access.audience==='reviewers'&&!!access.editor));
@@ -874,8 +875,9 @@ async function route(req, env, record, setViewer, ctx) {
     const base=`FROM literary_articles a JOIN roster r ON r.id=a.author ${seedJoin} WHERE ${literaryVisible}`;
     const cover=`(SELECT json_object('id',u.id,'caption',u.caption,'post',p.id,'title',coalesce(ma.title,'Campus memories'))
       FROM json_each(a.photos) j JOIN active_uploads u ON u.id=j.value JOIN posts p ON p.id=u.post
-      LEFT JOIN memory_albums ma ON ma.post=p.id WHERE ${postVisible}
+      LEFT JOIN memory_albums ma ON ma.post=p.id WHERE ${literaryArchivePostAllowed('p','ma')}
       AND u.type IN ('image/jpeg','image/png','image/webp')
+      AND (ma.photo_order IS NULL OR EXISTS(SELECT 1 FROM json_each(ma.photo_order) ph WHERE ph.value=u.id))
       AND NOT EXISTS(SELECT 1 FROM literary_photo_exclusions le WHERE le.slug=a.slug AND le.post=p.id) ORDER BY CAST(j.key AS INTEGER) LIMIT 1)`;
     const entries=(await all(`SELECT a.slug,a.author,a.title,a.deck,a.category,r.name,r.nickname,${portrait} AS portrait,
       (SELECT count(*) FROM literary_reads lr WHERE lr.slug=a.slug) AS readerCount, ${cover} AS cover_json
