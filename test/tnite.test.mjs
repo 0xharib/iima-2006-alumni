@@ -24,7 +24,7 @@ test('volunteer households count people, not acts, and can edit or withdraw',asy
   assert.match(first,/Alumni choir/);
   assert.doesNotMatch(first,/act proposals?|Looking for another dancer/);
   row(first,'attendance','A',5); row(first,'attendance','B',3);
-  row(first,'volunteers','A',0);row(first,'volunteers','B',0);
+  row(first,'volunteers','A',1);row(first,'volunteers','B',1);
   assert.match(await body(await call('/reunion',owner)),/href="\/tnite#tn-volunteer">Volunteer for T-NITE/);
   const idea={action:'save',self:'1',spouse:'1',kids:'2',note:'Bring a keyboard <no names>',section:'B'};
   assert.equal((await call(sign,admin,idea)).status,403);
@@ -36,7 +36,7 @@ test('volunteer households count people, not acts, and can edit or withdraw',asy
     assert.equal(saved.status,303);assert.equal(saved.headers.get('location'),'/tnite?volunteer=saved#tn-volunteer');
   }
   const shown=await body(await call('/tnite?volunteer=saved',owner));
-  row(shown,'volunteers','A',4); row(shown,'volunteers','B',0);
+  row(shown,'volunteers','A',5); row(shown,'volunteers','B',1);
   assert.match(shown,/You’re on the board for Section A/);
   assert.match(shown,/Bring a keyboard &lt;no names&gt;/);
   assert.doesNotMatch(await body(await call('/tnite',other)),/Bring a keyboard/);
@@ -45,9 +45,9 @@ test('volunteer households count people, not acts, and can edit or withdraw',asy
   assert.match(await body(await call(roster,admin)),/Bring a keyboard/);
   assert.equal((await call(roster,owner)).status,404);
   const edited=await call(sign,owner,{action:'save',kids:'1'});
-  assert.equal(edited.status,303);row(await body(await call('/tnite',lead)),'volunteers','A',1);
+  assert.equal(edited.status,303);row(await body(await call('/tnite',lead)),'volunteers','A',2);
   sqlite.exec("UPDATE reunion_tracker SET children=0 WHERE member=2");
-  row(await body(await call('/tnite',lead)),'volunteers','A',0);
+  row(await body(await call('/tnite',lead)),'volunteers','A',1);
   sqlite.prepare('UPDATE tnite_state SET live=?,revision=revision+1').run(JSON.stringify({...JSON.parse(live),signup:false}));
   assert.equal((await call(sign,owner,idea)).status,403);
   assert.equal((await call(sign,owner,{action:'clear'})).status,303);
@@ -123,4 +123,48 @@ test('organizer pilot advertises on their homepage only, finds eligible archive 
   assert.equal(sqlite.prepare('SELECT count(*) AS n FROM tnite_volunteers').get().n,0);
   assert.equal((await call('/tnite/studio',reviewers[0],{revision:'3',action:'publish',reviewed:'1'})).status,403);
   assert.equal(sqlite.prepare('SELECT live FROM tnite_state').get().live,null);
+});
+
+test('organizer entries require permission, deduplicate live signups and preserve individual talent notes',async()=>{
+  const {sqlite,session,call}=setup();
+  const [reviewer,attendee,lead,nonSectionLead]=await Promise.all([1,2,3,4].map(i=>session(i,'deed'+i)));
+  const url='/tnite/organizer';
+  const data={action:'save',member:'2',idea:'Talk about the library'};
+  const a=await body(await call('/tnite',attendee));
+  assert.doesNotMatch(a,/Organizer tools/);
+  assert.match(a,/id="tn-pick-kid1" type="checkbox" name="kid" value="1"/);
+  assert.match(a,/name="idea_kid1"/);
+  assert.equal((await call(url,attendee,data)).status,404);
+  assert.equal((await call(url,lead,data)).status,404);
+  assert.equal((await call(url,reviewer,{...data,member:'1'})).status,400);
+  for(let i=0;i<2;i++)assert.equal((await call(url,reviewer,data)).status,303);
+  row(await body(await call('/tnite',attendee)),'volunteers','A',2);
+  assert.doesNotMatch(await body(await call('/tnite',attendee)),/Talk about the library/);
+  assert.equal((await call(url,reviewer,{...data,member:'3',idea:'Emcee'})).status,303);
+  row(await body(await call('/tnite',attendee)),'volunteers','A',2);
+  const req=new URLSearchParams({action:'save',self:'1',spouse:'1',idea_self:'Guitar',idea_spouse:'Percussion',idea_kid0:'This unselected field must be ignored',idea_kid1:'Sing <loud>'});
+  req.append('kid','1');
+  assert.equal((await call(sign,attendee,req)).status,303);
+  row(await body(await call('/tnite',attendee)),'volunteers','A',4);
+  const r=await body(await call(roster,lead));
+  assert.match(r,/Guitar/);assert.match(r,/Percussion/);assert.match(r,/Sing &lt;loud&gt;/);
+  assert.match(r,/Talk about the library/);assert.match(r,/Emcee/);
+  assert.doesNotMatch(r,/unselected field/);
+  assert.doesNotMatch(await body(await call(roster,nonSectionLead)),/Sing|Talk about the library/);
+  const saved=await body(await call('/tnite',attendee));
+  assert.match(saved,/tn-pick-kid1" type="checkbox" name="kid" value="1" checked/);
+  assert.doesNotMatch(saved,/tn-pick-kid0" type="checkbox" name="kid" value="0" checked/);
+  assert.equal((await call(url,reviewer,{action:'remove',member:'2'})).status,303);
+  row(await body(await call('/tnite',attendee)),'volunteers','A',4);
+  assert.equal((await call(sign,attendee,{action:'clear'})).status,303);
+  row(await body(await call('/tnite',attendee)),'volunteers','A',1);
+  assert.equal(sqlite.prepare('SELECT count(*) AS n FROM tnite_organizer_lineup').get().n,1);
+});
+
+test('leaderboard banter reacts to the latest ordering and does not invent a winner in a tie',async()=>{
+  const {leaderboardBanter}=await import('../tnite.mjs');
+  const build=(...all)=>all.map((alumni,i)=>({section:'ABCD'[i],volunteers:{alumni,spouses:0,kids:0}}));
+  assert.match(leaderboardBanter(build(1,8,3,2),'volunteers'),/Section B has enough.*Section A/);
+  assert.match(leaderboardBanter(build(9,8,3,2),'volunteers'),/Section A has first dibs.*Section D/);
+  assert.match(leaderboardBanter(build(5,5,5,5),'volunteers'),/one tie/);
 });

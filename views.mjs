@@ -359,7 +359,7 @@ export const page={
       `<article><h2>${e(act.title)}</h2><p>Section ${e(act.section)} · Submitted by <a href="/people/${act.member}">${e(act.name)}</a> · ${e(act.performer)} · ${act.minutes?e(act.minutes)+' min':'Duration undecided'}</p>${act.notes?`<p>Setup: ${e(act.notes)}</p>`:''}</article>`).join('') : '<p>No proposals yet.</p>');
   },
   tniteVolunteers(entries){
-    return entries.length?entries.map(row=>`<article><h2>${e(row.name)} · Section ${e(row.section)}</h2><p>${row.alumni} alumni · ${row.spouses} spouses · ${row.kids} kids</p>${row.note?`<p>${e(row.note)}</p>`:''}</article>`).join(''):'<p>No volunteers yet.</p>';
+    return entries.length?entries.map(row=>`<article><h2>${e(row.name)} · Section ${e(row.section)}</h2><p>${row.alumni} alumni · ${row.spouses} spouses · ${row.kids} kids</p>${row.note?`<p>${e(row.note)}</p>`:''}${row.ideaLines?.length?`<ul>${row.ideaLines.map(([k,v])=>`<li><b>${e(k)}:</b> ${e(v)}</li>`).join('')}</ul>`:''}</article>`).join(''):'<p>No volunteers yet.</p>';
   },
   reunion(member,tracker,saved,directory,showSaved,review=false,enabled=false,accepting=false){
     const values = reunionValues(tracker,saved);

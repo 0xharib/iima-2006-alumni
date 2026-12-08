@@ -10,30 +10,67 @@ export function volunteerFamily(row) {
   return {alumni:1,spouses:Number(String(family.spouse)==='1'),kids:kids(family.children)};
 }
 export function boundedVolunteer(row,family){
-  return {alumni:Number(Number(row?.alumni)===1),spouses:Math.min(Number(Number(row?.spouse)===1),family.spouses),kids:Math.min(kids(row?.kids),family.kids)};
+  let ideas={};
+  try{ideas=JSON.parse(row?.ideas||'{}')||{};}catch{}
+  const available=Object.keys(ideas).filter(k=>/^kid[0-9]$/.test(k));
+  const childSlots=(available.length?available.map(k=>Number(k.slice(3))):
+    Array.from({length:kids(row?.kids)},(_,i)=>i)).filter(i=>i<family.kids).sort((a,b)=>a-b);
+  return {alumni:Number(Number(row?.alumni)===1),spouses:Math.min(Number(Number(row?.spouse)===1),family.spouses),
+    kids:childSlots.length,childSlots,ideas};
 }
 const total=s=>s.alumni+s.spouses+s.kids;
-export async function standings(all) {
-  const members=await all(`SELECT rs.section,t.spouse,t.children,l.details,
-      v.alumni AS volunteered_alumni,v.spouse AS volunteered_spouse,v.kids AS volunteered_kids
+export function configuredLeaders(teams,people){
+  return Object.entries(teams).flatMap(([section,t])=>[t.lead,t.colead].flatMap((id,i)=>{
+    if(!id||i&&id===t.lead)return [];
+    const leader=people.find(p=>String(p.id)===id&&p.section===section);
+    return leader?[{...leader,role:i?'Co-lead':'Section lead'}]:[];
+  }));
+}
+export async function standings(all,leaders=[]) {
+  const members=await all(`SELECT rs.section,t.member,t.spouse,t.children,l.details,
+      v.alumni AS volunteered_alumni,v.spouse AS volunteered_spouse,v.kids AS volunteered_kids,v.ideas,
+      o.member IS NOT NULL AS organizer
       FROM reunion_tracker t JOIN roster_sections rs ON rs.member=t.member
       LEFT JOIN reunion_logistics l ON l.member=t.member
-      LEFT JOIN tnite_volunteers v ON v.member=t.member
+      LEFT JOIN tnite_volunteers v ON v.member=t.member LEFT JOIN tnite_organizer_lineup o ON o.member=t.member
       WHERE t.status='attending' AND rs.section IN ('A','B','C','D')`);
+  const prevol=new Set(leaders.map(p=>Number(p.id)));
   return sections.map(section=>{
-    const attendance={...zero},volunteers={...zero};
+    const attendance={...zero},volunteers={...zero},volunteered=new Set();
     for(const r of members.filter(r=>r.section===section)){
-      const family=volunteerFamily(r), signup=boundedVolunteer({alumni:r.volunteered_alumni,spouse:r.volunteered_spouse,kids:r.volunteered_kids},family);
+      const family=volunteerFamily(r), signup=boundedVolunteer({alumni:r.volunteered_alumni,spouse:r.volunteered_spouse,kids:r.volunteered_kids,ideas:r.ideas},family);
+      if(r.organizer||prevol.has(Number(r.member)))signup.alumni=1;
+      if(signup.alumni)volunteered.add(Number(r.member));
       for(const [key] of categories){attendance[key]+=family[key];volunteers[key]+=signup[key];}
     }
-    return {section,attendance,volunteers};
+    for(const leader of leaders.filter(p=>p.section===section))if(!volunteered.has(Number(leader.id)))volunteers.alumni++;
+    return {section,attendance,volunteers,volunteered};
   });
 }
 export function volunteerChoice(form,family){
-  const kidValue=String(form.get('kids')??'0');
+  const raw=form.getAll('kid').map(String), legacy=String(form.get('kids')??'0');
   const alumni=form.has('self'),spouse=form.has('spouse');
-  if(!/^(0|[1-9]|10)$/.test(kidValue)||Number(kidValue)>family.kids||(spouse&&!family.spouses))return null;
-  return {alumni:+alumni,spouses:+spouse,kids:Number(kidValue)};
+  if((spouse&&!family.spouses)||!raw.every(i=>/^[0-9]$/.test(i))||new Set(raw).size!==raw.length||
+    !/^(0|[1-9]|10)$/.test(legacy)||Number(legacy)>family.kids)return null;
+  const slots=(raw.length?raw.map(Number):Array.from({length:Number(legacy)},(_,i)=>i)).sort((a,b)=>a-b);
+  if(slots.some(i=>i>=family.kids))return null;
+  const keys=[...(alumni?['self']:[]),...(spouse?['spouse']:[]),...slots.map(n=>'kid'+n)];
+  const ideas=Object.fromEntries(keys.map(k=>[k,String(form.get('idea_'+k)??'').trim()]));
+  if(Object.values(ideas).some(k=>k.length>180))return null;
+  return {alumni:+alumni,spouses:+spouse,kids:slots.length,childSlots:slots,ideas};
+}
+const joinSections=rows=>rows.length===1?'Section '+rows[0].section:'Sections '+rows.map(x=>x.section).join(' & ');
+export function leaderboardBanter(sections,key){
+  const sorted=[...sections].sort((a,b)=>total(b[key])-total(a[key]));
+  const high=total(sorted[0][key]),low=total(sorted.at(-1)[key]);
+  const top=sorted.filter(r=>total(r[key])===high),last=sorted.filter(r=>total(r[key])===low);
+  if(!high)return key==='attendance'?'An entire batch of MBAs and not one headcount. Impressive.':'The stage is empty. The WhatsApp opinions, presumably, aren’t.';
+  if(high===low)return 'Four sections, one tie. Turns out we can agree on something. Horrifying.';
+  if(top.length>1)return joinSections(top)+' are tied at '+high+'. '+joinSections(last)+(last.length===1?' is':' are')+' calling it a long game.';
+  const next=total(sorted[1][key]),lead=high-next, tail=joinSections(last);
+  if(key==='attendance')
+    return joinSections(top)+' '+(lead>=8?'is treating Jaipur like a hostile takeover':'has the headcount lead')+' at '+high+'. '+tail+(last.length===1?' is':' are')+' apparently travelling light.';
+  return joinSections(top)+' '+(lead>=5?'has enough volunteers to book a second stage':'has first dibs on the mic')+' with '+high+'. '+tail+(last.length===1?' is':' are')+' still giving a masterclass in strategic silence.';
 }
 function archiveFrame(p,hero=false) {
   return p?`<figure class="tn-print"><a href="/posts/${e(encodeURIComponent(p.post))}" aria-label="Open ${e(p.title)}"><img ${hero?'fetchpriority="high"':'loading="lazy"'} src="/media/post/${e(encodeURIComponent(p.id))}?w=${hero?'768':'480'}" alt="${e(p.caption||p.title)}"></a><figcaption><a href="/posts/${e(encodeURIComponent(p.post))}">${e(p.title)}</a></figcaption></figure>`:'';
@@ -48,7 +85,7 @@ function board(sections,key,kicker,title,empty){
       <div class="tn-row"><span class="tn-rank">${count?'#'+(first+1):'·'}</span><span class="tn-letter flag-${s.section}">${s.section}</span><b>Section ${s.section}</b><strong>${count}</strong></div>
       <div class="tn-track" aria-hidden="true">${categories.map(([k])=>`<span class="tn-segment-${k}" style="width:${(row[k]/max*100).toFixed(4)}%"></span>`).join('')}</div>
       <div class="tn-counts">${categories.map(([k,label])=>`<span><i class="tn-segment-${k}"></i>${row[k]} ${label}</span>`).join('')}</div></li>`;
-    }).join('')}</ol></section>`;
+    }).join('')}</ol><p class="tn-board-banter">${e(leaderboardBanter(sections,key))}</p></section>`;
 }
 function volunteer({own,attending,config,preview,family,selection,note,notice,previewFields,homePilot}){
   const simulationUI=preview&&!homePilot;
@@ -59,15 +96,37 @@ function volunteer({own,attending,config,preview,family,selection,note,notice,pr
   ${notice?`<p role="status" class="tn-notice">${e(notice)} <a href="#tn-standings">See the updated board ↑</a></p>`:''}</div>
   ${active?`<form class="tn-signup" action="${simulationUI?'/tnite/preview':'/tnite/volunteer'}#tn-volunteer" method="${simulationUI?'get':'post'}">
     ${simulationUI?(previewFields||'')+field('try','1'):homePilot?field('section',own):''}
-    <fieldset><legend>Who’s in?</legend><div class="tn-picks"><label><input type="checkbox" name="self" value="1" ${selection.alumni?'checked':''}> Me <small>Alum</small></label>
-    ${family.spouses?`<label><input type="checkbox" name="spouse" value="1" ${selection.spouses?'checked':''}> My spouse</label>`:''}
-    ${family.kids?`<label>Kids <select name="kids" aria-label="Number of kids volunteering">${Array.from({length:family.kids+1},(_,i)=>`<option value="${i}" ${selection.kids===i?'selected':''}>${i}</option>`).join('')}</select></label>`:''}</div></fieldset>
+    <fieldset><legend>Who’s in?</legend><div class="tn-picks">
+    ${[
+      ['self','Me','self','1',selection.alumni],
+      ...(family.spouses?[['spouse','My spouse','spouse','1',selection.spouses]]:[]),
+      ...Array.from({length:family.kids},(_,i)=>['kid'+i,family.kids>1?'Kid '+(i+1):'My kid','kid',i,selection.childSlots?.includes(i)])
+    ].map(([k,label,fieldName,value,checked])=>`<div class="tn-vol-option">
+      <input id="tn-pick-${k}" type="checkbox" name="${fieldName}" value="${value}" ${checked?'checked':''}>
+      <label for="tn-pick-${k}">${label}</label>${simulationUI?'':`<label class="tn-talent" for="tn-talent-${k}">Idea or talent <small>optional</small><input id="tn-talent-${k}" name="idea_${k}" maxlength="180" value="${e(selection.ideas?.[k]||'')}" placeholder="Dance, a dorm story, backstage help…"></label>`}
+    </div>`).join('')}</div></fieldset>
     ${simulationUI?'<p class="tn-form-note">Try it here without signing anyone up. Family options in this preview are examples.</p>':
-    `<label class="tn-note">Anything you’d like to do? <small>Optional · shared with your section lead and organizers</small><textarea name="note" rows="2" maxlength="300" placeholder="Sing, dance, help backstage…">${e(note||'')}</textarea></label>
-    <p class="tn-form-note">Only counts appear on the leaderboard. Family options come from <a href="/reunion#reunion-details">your reunion details</a>.</p>`}
+    `<label class="tn-note">Anything else? <small>Optional · shared with your section lead and organizers</small><textarea name="note" rows="2" maxlength="300" placeholder="Sing, dance, help backstage…">${e(note||'')}</textarea></label>
+    <p class="tn-form-note">Ideas go to your section lead and organizers. The leaderboard shows only counts. Family options come from <a href="/reunion#reunion-details">your reunion details</a>.</p>`}
     <div class="tn-form-actions"><button class="tn-join" name="action" value="save">${simulationUI?'Try sign-up':picked?'Update our sign-up':'Count us in'}</button>
     ${picked?`<button class="tn-remove" name="action" value="clear">${simulationUI?'Reset example':'Withdraw our sign-up'}</button>`:''}</div>
   </form>`:''}</section>`;
+}
+export function organizerPanel({options,entries,leaders,saved}){
+  const names=new Map([...options,...leaders].map(p=>[Number(p.id),p]));
+  const active=new Map(entries.map(p=>[Number(p.member),p]));
+  const rows=[...new Set([...leaders.map(p=>Number(p.id)),...active.keys()])];
+  return `<section class="tn-organizer" id="tn-organizer"><details ${saved?'open':''}><summary>Organizer tools · Pre-volunteer someone</summary>
+    <p>Section leads already count. Add an attending classmate and an optional role. Names and notes stay in organizer tools. <a href="/tnite/volunteers">See full volunteer roster</a></p>
+    ${saved?`<p role="status">${saved==='removed'?'Organizer entry removed. Any self-signup or leader spot still counts.':'Organizer entry saved.'}</p>`:''}
+    <form action="/tnite/organizer" method="post" class="tn-organizer-form"><label>Classmate<select name="member" required><option value="">Choose an attendee</option>
+    ${options.map(p=>`<option value="${p.id}">${e(p.name)} · Section ${e(p.section)}</option>`).join('')}</select></label>
+    <label>What are they doing? <input name="idea" maxlength="180" placeholder="Opening song, emcee, backstage…"></label><button name="action" value="save">Pre-volunteer / update</button></form>
+    ${rows.length?`<ul>${rows.map(id=>{const p=names.get(id);if(!p)return '';const entry=active.get(id),lead=leaders.some(l=>Number(l.id)===id);
+      return `<li><b>${e(p.name)}</b> · Section ${e(p.section)}${lead?' · Lead':''}${entry?.idea?`<span> · ${e(entry.idea)}</span>`:''}
+        ${entry?`<form action="/tnite/organizer" method="post">${field('member',id)}<button name="action" value="remove">Remove organizer entry</button></form>`:''}</li>`;
+    }).join('')}</ul>`:''}
+    </details></section>`;
 }
 export function invitation(sections,own,attending,standalone,config,preview=false,formState={}) {
   const heading=standalone?'h1':'h2';
@@ -82,7 +141,7 @@ export function invitation(sections,own,attending,standalone,config,preview=fals
     <h4>SECTION ${s.section}${own===s.section?' <small>YOUR SECTION</small>':''}</h4>${s.message?`<p class="tn-quote">“${e(s.message)}”</p>`:''}
     <div class="tn-leaders">${s.leaders?.length?s.leaders.map(p=>`<a class="tn-lead" href="/people/${p.id}">
       ${p.portrait?`<img src="/media/${e(p.portrait)}?w=256" alt="" loading="lazy">`:`<span class="tn-avatar" aria-hidden="true">${e(p.name.trim().split(/\s+/).slice(0,2).map(x=>x[0]).join(''))}</span>`}
-      <span><small>${e(p.role)}</small>${e(p.name)}</span></a>`).join(''):'<p>Lead to be announced</p>'}</div></article>`).join('');
+      <span><small>${e(p.role)}</small>${e(p.name)}</span></a>`).join(''):'<p>Lead to be announced</p>'}</div>${s.banter?`<p class="tn-leader-banter">${e(s.banter)}</p>`:''}</article>`).join('');
   return `<section class="tn-war" id="t-nite-wars" aria-labelledby="tn-title">
     <header class="tn-hero"><div class="tn-over"><span>IIMA · Class of ’06</span><span>Jaipur / 20-year reunion</span></div>
     <div class="tn-bill"><div><p class="tn-label">Four sections. One stage.</p><${heading} id="tn-title">T-NITE WARS<br><em>ARE BACK.</em></${heading}>
@@ -99,5 +158,5 @@ export function invitation(sections,own,attending,standalone,config,preview=fals
     ${acts?`<section class="tn-lineup"><h3>On the bill</h3><ul class="tn-program">${acts}</ul></section>`:''}</div>
     ${photos.length?`<section id="tn-archive" class="tn-archive tn-archive-collection"><div><p class="tn-label">From the Memories archive</p><h3>Look what we found.</h3><p>Before the rematch, a look back at the original section wars. Tap a photo to open its album or memory.</p></div><div class="tn-archive-grid">${photos.map(p=>archiveFrame(p)).join('')}</div></section>`:''}
     ${config.schedule||config.rules||(config.showScore&&config.scoring)?`<section class="tn-finale" id="tn-rules"><h3>Backstage notes.</h3>${config.schedule?`<p><b>Schedule</b> · ${e(config.schedule)}</p>`:''}${config.rules?`<p><b>Rules</b><br>${e(config.rules).replaceAll('\n','<br>')}</p>`:''}${config.showScore&&config.scoring?`<p><b>Scoring</b><br>${e(config.scoring).replaceAll('\n','<br>')}</p>`:''}</section>`:''}
-    </section>`;
+    ${formState.organizer?organizerPanel(formState.organizer):''}</section>`;
 }

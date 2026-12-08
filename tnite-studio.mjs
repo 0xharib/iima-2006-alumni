@@ -21,7 +21,7 @@ export async function catalog(all) {
 export function settings(raw,photos) {
   const config=JSON.parse(raw);
   return {signup:false,showScore:false,rules:'',scoring:'',schedule:'',hero:photos.find(p=>p.post===albums[0])?.id||'',...config,
-    teams:Object.fromEntries(sections.map(section=>[section,{lead:'',colead:'',cry:'',acts:'',photo:photos.find(p=>p.post===({B:albums[2],D:albums[1]})[section])?.id||'',second:'',...config.teams?.[section]}]))};
+    teams:Object.fromEntries(sections.map(section=>[section,{lead:'',colead:'',cry:'',banter:'',acts:'',photo:photos.find(p=>p.post===({B:albums[2],D:albums[1]})[section])?.id||'',second:'',...config.teams?.[section]}]))};
 }
 export function warnings(c) {
   return [!c.schedule&&'Schedule pending',!c.rules&&'Rules pending',!c.showScore&&'Scoring hidden',
@@ -67,7 +67,7 @@ export async function studio({req,u,one,all,me,show,redirect,renderDraft,reviewO
     if(action==='save'){
       const tab=val('tab'), team=c.teams[tab];
       if(sections.includes(tab)){
-        for(const [k,n] of Object.entries({lead:12,colead:12,cry:200,acts:1500,photo:100,second:100})){team[k]=val(k);if(team[k].length>n)return fail('A section field is too long.');}
+        for(const [k,n] of Object.entries({lead:12,colead:12,cry:200,banter:300,acts:1500,photo:100,second:100})){team[k]=val(k);if(team[k].length>n)return fail('A section field is too long.');}
       }else if(tab==='Event'){
         for(const [k,n] of Object.entries({rules:3000,scoring:2000,schedule:200,hero:100})){c[k]=val(k);if(c[k].length>n)return fail('An event field is too long.');}
         c.signup=f.has('signup');c.showScore=f.has('showScore');
@@ -93,7 +93,7 @@ export async function studio({req,u,one,all,me,show,redirect,renderDraft,reviewO
   let panel;
   if(sections.includes(active)){
     const t=c.teams[active];
-    panel=post('save',field('tab',active)+select('lead','Section leader',choices.people.filter(p=>p.section===active).map(p=>[p.id,p.name]),t.lead)+select('colead','Co-lead (optional)',choices.people.filter(p=>p.section===active).map(p=>[p.id,p.name]),t.colead)+area('cry','Rallying cry',t.cry,200)+area('acts','Confirmed marquee acts (one per line)',t.acts,1500)+select('photo','Section photo',photoOptions,t.photo)+select('second','Additional photo',photoOptions,t.second),'Save section draft');
+    panel=post('save',field('tab',active)+select('lead','Section leader',choices.people.filter(p=>p.section===active).map(p=>[p.id,p.name]),t.lead)+select('colead','Co-lead (optional)',choices.people.filter(p=>p.section===active).map(p=>[p.id,p.name]),t.colead)+area('cry','Rallying cry',t.cry,200)+area('banter','Leader banter',t.banter,300)+area('acts','Confirmed marquee acts (one per line)',t.acts,1500)+select('photo','Section photo',photoOptions,t.photo)+select('second','Additional photo',photoOptions,t.second),'Save section draft');
   }else if(active==='Event'){
     panel=post('save',field('tab',active)+area('schedule','Schedule',c.schedule,200)+select('hero','Hero photograph',photoOptions,c.hero)+area('rules','Rules',c.rules,3000)+area('scoring','Scoring details',c.scoring,2000)+`<label><input type="checkbox" name="showScore" ${c.showScore?'checked':''}> Show scoring</label><label><input type="checkbox" name="signup" ${c.signup?'checked':''}> Open volunteer sign-ups once published</label>`,'Save event draft');
   }else{
