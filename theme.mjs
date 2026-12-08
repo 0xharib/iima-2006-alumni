@@ -883,6 +883,15 @@ label,.profile-facts dt,.profile-entry dt{font-weight:600}
 .theme-switch button:hover{opacity:1;background:transparent}
 :root[data-theme=dark] .theme-switch .to-dark,:root:not([data-theme=dark]) .theme-switch .to-light{display:none}
 .bar .account-menu .theme-switch{display:block;margin:.2rem 0 .5rem}
+/* Keep the campus photograph, but give the Home profile strip a light paper wash in light mode. */
+:root[data-theme=light] .home-fresh{background-color:var(--lime);background-image:linear-gradient(120deg,#f4efe6fa,#f4efe6df),url('/campus/steps.webp');color:var(--ink)}
+:root[data-theme=light] .home-fresh .section-head h2{color:var(--ink)}
+:root[data-theme=light] .home-fresh .section-head a{color:var(--brick)}
+:root[data-theme=light] .home-fresh :is(.fresh-browse,.fresh-empty){color:var(--muted)}
+:root[data-theme=light] .home-fresh .fresh-browse button{background:var(--paper);color:var(--ink);border-color:var(--concrete)}
+:root[data-theme=light] .home-fresh .people-grid{scrollbar-color:var(--concrete) transparent}
+:root[data-theme=light] .home-fresh .people-grid::-webkit-scrollbar-thumb{background:var(--concrete)}
+
 /* Dark-mode finishing: photographs keep their own light-on-dark overlays; everything else follows the tokens */
 :root[data-theme=dark] img{background-color:var(--tint)}
 :root[data-theme=dark] .wordmark img,:root[data-theme=dark] .mark{mix-blend-mode:normal;background:#fffcf6;border-radius:50%;padding:2px}
