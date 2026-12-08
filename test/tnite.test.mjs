@@ -199,13 +199,16 @@ test('section leader controls are organizer-only, revision-safe, section-bound a
   const added=await write(organizer,{action:'add',member:'2',section:'A'});
   assert.equal(added.status,303);
   let state=get(),d=JSON.parse(state.draft);
-  assert.deepEqual(d.teams.A,{lead:'3',colead:'2',banter:'',cry:'Bring the noise'});assert.equal(d.rules,'Stay friendly');
+  assert.deepEqual(d.teams.A,{lead:'3',colead:'2',banter:'Only about the old leader',cry:'Bring the noise'});assert.equal(d.rules,'Stay friendly');
   assert.equal(state.live,null);
+  assert.match(await body(await call('/tnite',organizer)),/Only about the old leader/);
   assert.equal((await write(organizer,{action:'remove',member:'3',section:'A',revision:'3'})).status,409);
   assert.equal((await write(organizer,{action:'remove',member:'3',section:'A'})).status,303);
   state=get();d=JSON.parse(state.draft);assert.equal(d.teams.A.lead,'2');assert.equal(d.teams.A.colead,'');
   const rendered=await body(await call('/tnite?leaders=A',organizer));
   assert.match(rendered,/Section A leaders updated/);
+  assert.match(rendered,/The rest of us call it a noise complaint/);
+  assert.doesNotMatch(rendered,/Only about the old leader/);
   assert.match(rendered,/Find a Section A classmate/);
   assert.equal((await write(organizer,{action:'remove',member:'2',section:'A'})).status,303);
   assert.equal(JSON.parse(get().draft).teams.A.lead,'');

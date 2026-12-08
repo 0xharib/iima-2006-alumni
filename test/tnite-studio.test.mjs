@@ -66,3 +66,19 @@ test('Studio sign-in return, protected photo eligibility, and same-origin edits'
   saved=await call(path,cookie,{revision:'1',action:'save',tab:'Event',hero:'eligible'});
   assert.equal(saved.status,400);
 });
+
+test('Studio keeps commentary when adding a co-lead, and accepts fresh copy on replacement',async()=>{
+  const {call,sqlite,session}=fixture();
+  sqlite.exec("INSERT INTO tnite_editors VALUES(1); INSERT OR REPLACE INTO roster_sections(member,section) VALUES(1,'A'),(2,'A');");
+  const organizer=await session(1,'face1');
+  const state=()=>sqlite.prepare('SELECT revision,draft,live FROM tnite_state').get();
+  const write=async(fields)=>{
+    const result=await call('/tnite/studio',organizer,{revision:String(state().revision),action:'save',tab:'A',...fields});
+    assert.equal(result.status,303);
+    assert.equal(state().live,null);
+    return JSON.parse(state().draft).teams.A.banter;
+  };
+  assert.equal(await write({lead:'1',banter:'An original joke'}),'An original joke');
+  assert.equal(await write({lead:'1',colead:'2',banter:'An original joke'}),'An original joke');
+  assert.equal(await write({lead:'2',banter:'A new joke'}),'A new joke');
+});
