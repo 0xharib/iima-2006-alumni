@@ -2,7 +2,7 @@ import {tnCSS} from './tnite-style.mjs';
 import {reminderSubject,reminderBody} from './reunion-reminder.mjs';
 import {isMemorial, memorialName, memorialPhotos, memorialCSS} from './memorial.mjs';
 import {navigationLinks,mobileNavigation,mobileNavCSS} from './navigation.mjs';
-import { performerCategories, agenda, missingReunionDetails, outings, partySummary, reunionValues } from './reunion.mjs';
+import { agenda, missingReunionDetails, outings, partySummary, reunionValues } from './reunion.mjs';
 import { socialScript } from './social.mjs';
 import { fontFaces, theme, tokens } from './theme.mjs';
 export const escape = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
@@ -358,7 +358,10 @@ export const page={
     return '<h1>T-Nite performance proposals</h1>'+ (acts.length ? acts.map(act=>
       `<article><h2>${e(act.title)}</h2><p>Section ${e(act.section)} · Submitted by <a href="/people/${act.member}">${e(act.name)}</a> · ${e(act.performer)} · ${act.minutes?e(act.minutes)+' min':'Duration undecided'}</p>${act.notes?`<p>Setup: ${e(act.notes)}</p>`:''}</article>`).join('') : '<p>No proposals yet.</p>');
   },
-  reunion(member,tracker,saved,directory,showSaved,acts=[],section="",review=false,enabled=false,accepting=false){
+  tniteVolunteers(entries){
+    return entries.length?entries.map(row=>`<article><h2>${e(row.name)} · Section ${e(row.section)}</h2><p>${row.alumni} alumni · ${row.spouses} spouses · ${row.kids} kids</p>${row.note?`<p>${e(row.note)}</p>`:''}</article>`).join(''):'<p>No volunteers yet.</p>';
+  },
+  reunion(member,tracker,saved,directory,showSaved,review=false,enabled=false,accepting=false){
     const values = reunionValues(tracker,saved);
     const party = partySummary(values.spouse,values.children);
     const missing = missingReunionDetails(values), missingDetails = missing.length>0;
@@ -366,26 +369,11 @@ export const page={
     const critical = 4 + (values.spouse==='1'?2:0) + 2*(Number(values.children)||0), done = critical-missing.length;
     const yesNo = [['','Choose an option'],['1','Yes'],['0','No']];
     const names = [['','Choose an option'],...Array.from({length:11},(_,i)=>[String(i),String(i)])];
-    const actForm = (act={}) => form('/reunion/performances',
-      field('action',act.id?'edit':'add')+(act.id?field('id',act.id):'')+
-      field('requestKey',act.request_key||crypto.randomUUID())+
-      (section?field('section',section):select('section','Your section',['A','B','C','D'].map(x=>[x,x]),act.section))+
-      input('title','What would you like to do?',act.title,'required maxlength="100"')+
-      select('performer','Who is performing?',performerCategories.map(category=>[category,category]),act.performer)+
-      input('minutes','Estimated minutes (optional)',act.minutes,'type="number" min="1" step="1"')+
-      checkbox('share','Share a teaser with signed-in classmates',!!act.teaser)+
-      input('teaser','Teaser to share (optional)',act.teaser,'maxlength="120"')+
-      `<label>Setup notes (optional)<textarea name="notes" maxlength="500">${e(act.notes)}</textarea></label>`,
-      act.id?'Save changes':'Submit proposal');
-    const performances = enabled && ((tracker&&accepting) || acts.length || review) ? `<section class="reunion-section" id="t-nite"><p class="class-label">T-NITE Wars · Backstage</p><h2 class="tn-form-title">Bring your act.</h2>
-      ${tracker?'<p>Propose an act for T-Nite Section Wars. Organizers will review proposals before scheduling. Please leave children’s personal details out.</p>':''}
-      ${acts.length?'<p>Your submitted ideas are available to your section lead.</p>':''}
-      ${acts.map(act=>`<article><h3>${e(act.title)}</h3><p>${e(act.performer)} · ${act.minutes?e(act.minutes)+' min':'Duration undecided'}</p>
-        ${tracker&&accepting?`<details><summary>Edit proposal</summary>${actForm(act)}</details>`:''}
-        ${form('/reunion/performances',field('action','withdraw')+field('id',act.id),'Withdraw proposal')}</article>`).join('')}
-      ${tracker&&accepting?`<details><summary>Propose an act</summary>${actForm()}</details>`:''}
-      ${review?'<p><a href="/admin/reunion-performances">Review section proposals</a></p>':''}</section>` : '';
-    const entries = rows => rows.map(([time,title,location])=>`<li><span>${e(time)}</span><div><strong>${e(title)}</strong>${location?`<small>${e(location)}</small>`:''}${enabled && accepting && tracker && title==='T-Nite Section Wars'?'<small><a href="#t-nite">Propose an act</a></small>':''}</div></li>`).join('');
+    const performances = enabled ? `<section class="reunion-section" id="t-nite"><p class="class-label">Four sections. One stage.</p><h2 class="tn-form-title">T-NITE Wars are back.</h2>
+      <p><a href="/tnite">See the section leaderboards</a></p>
+      ${tracker&&accepting?'<p><a class="cta" href="/tnite#tn-volunteer">Volunteer for T-NITE</a></p>':''}
+      ${review?'<p><a href="/tnite/volunteers">View section volunteers</a></p>':''}</section>` : '';
+    const entries = rows => rows.map(([time,title,location])=>`<li><span>${e(time)}</span><div><strong>${e(title)}</strong>${location?`<small>${e(location)}</small>`:''}${enabled && accepting && tracker && title==='T-Nite Section Wars'?'<small><a href="/tnite#tn-volunteer">Volunteer for T-NITE</a></small>':''}</div></li>`).join('');
     const row = (key,label,value,options,type='text',prompt='') => {
       const shown=options && value ? options.find(([id])=>id===value)?.[1] : value;
       const control=options?select('value',label,options,value):input('value',label,value,`type="${type}" maxlength="120"${type==='number'?' min="0" max="25"':''}`);

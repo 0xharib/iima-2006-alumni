@@ -1,5 +1,5 @@
 import {studio,catalog,settings,teaser} from './tnite-studio.mjs';
-import {standings,invitation} from './tnite.mjs';
+import {standings,invitation,volunteerFamily,boundedVolunteer,volunteerChoice} from './tnite.mjs';
 import {orientationRoute} from './orientation-admin.mjs';
 import {cleanPhoto} from './image-orientation.mjs';
 import {personalizeReminder,reminderScript} from './reunion-reminder.mjs';
@@ -237,9 +237,9 @@ async function route(req, env, record, setViewer, ctx) {
       if(!(env.TNITE_PREVIEW==='1'?[1,2,3,4,5,6]:[1,2]).includes(chosen))return missing();
       const raw=id()+id();
       await run('INSERT INTO sessions VALUES(?,?,?)',await hash(raw),chosen,now()+86400000);
-      return redirect(env.TNITE_PREVIEW==='1' && await one('SELECT member FROM tnite_editors WHERE member=?',chosen)?'/tnite/studio':'/',{'Set-Cookie':cookie(raw,86400)});
+      return redirect(env.TNITE_PREVIEW==='1' && await one('SELECT member FROM tnite_editors WHERE member=?',chosen)?'/tnite/preview#t-nite-wars':'/',{'Set-Cookie':cookie(raw,86400)});
     }
-    if(env.TNITE_PREVIEW==='1')return show('T-NITE Wars preview', '<p>Fictional accounts and sample acts. Choose a role to explore the reunion.</p>'+['Admin (non-attendee)','Attendee · Section A','Section A lead','Section B lead','Section C lead','Section D lead'].map((label,i)=>form('/preview-demo',field('member',String(i+1)),label)).join(''));
+    if(env.TNITE_PREVIEW==='1')return show('T-NITE Wars preview', '<p>Isolated staging. The preview uses fictional households and does not save sign-ups.</p>'+['Open redesigned preview','Attendee · Section A','Section A lead','Section B lead','Section C lead','Section D lead'].map((label,i)=>form('/preview-demo',field('member',String(i+1)),label)).join(''));
     return show('Memorial & navigation preview', '<p>This is an isolated test site. All interactions stay here.</p>'+form('/preview-demo',field('member','1'),'Enter preview')+form('/preview-demo',field('member','2'),'Try as another classmate'));
   }
   if (!post && !member && env.PREVIEW_LABEL && (path==='/' || path==='/signin'))
@@ -601,21 +601,52 @@ async function route(req, env, record, setViewer, ctx) {
       ...['Chaos','Confluence'].filter(label=>label.toLowerCase().includes(q.toLowerCase())).map(label=>({label,category:'Events',value:'new-event:'+label}))];
     return json([...people,...topics,...suggestions.filter(x=>!topics.some(t=>t.label.toLowerCase()===x.label.toLowerCase()))]);
   }
-  const tnRoute=path==='/tnite'||path==='/tnite/studio'||path==='/tnite/preview'||path==='/admin/reunion-performances'||path==='/reunion/performances';
+  const tnRoute=path==='/tnite'||path==='/tnite/volunteer'||path==='/tnite/volunteers'||path==='/tnite/studio'||path==='/tnite/preview'||path==='/admin/reunion-performances'||path==='/reunion/performances';
   const tnState=tnRoute||path==='/'||path==='/reunion'?await one('SELECT live FROM tnite_state WHERE id=1'):null;
   const live=tnState?.live?JSON.parse(tnState.live):null;
   const tnEnabled=!!live;
   const ownSection=async()=> (await one("SELECT section FROM roster_sections WHERE member=? AND section IN ('A','B','C','D')",me))?.section||'';
   const editor=async()=>!!await one('SELECT member FROM tnite_editors WHERE member=?',me);
   const leadSection=async()=>{const section=await ownSection();return String(live?.teams?.[section]?.lead)===String(me)?section:'';};
+  const volunteerRecord=()=>one(`SELECT t.spouse,t.children,l.details,v.alumni AS signed_self,v.spouse AS signed_spouse,v.kids AS signed_kids,v.note
+    FROM reunion_tracker t LEFT JOIN reunion_logistics l ON l.member=t.member LEFT JOIN tnite_volunteers v ON v.member=t.member
+    WHERE t.member=? AND t.status='attending'`,me);
   const renderEdition=async(c,choices,section,draft,asAttendee=true)=>{
-    const stats=await standings(all,pilot),allowed=(await whatsappCompletion()).every(check=>check.complete)||admin;
+    const [stats,checks,record]=await Promise.all([standings(all),whatsappCompletion(),draft?null:volunteerRecord()]);
+    const demo=draft&&env.TNITE_PREVIEW==='1'&&env.PREVIEW_DEMO==='1';
+    if(demo){
+      const sample=[[29,6,11,5,2,3],[30,8,13,8,1,3],[26,7,8,6,1,1],[28,5,12,4,1,2]];
+      for(const [i,s] of stats.entries()){
+        const [alumni,spouses,kids,a,p,k]=sample[i];
+        s.attendance={alumni,spouses,kids};s.volunteers={alumni:a,spouses:p,kids:k};
+      }
+    }
+    const allowed=checks.every(check=>check.complete)||admin;
     const photo=id=>allowed?choices.photos.find(p=>p.id===id):null;
     for(const s of stats){const t=c.teams[s.section],leader=choices.people.find(p=>String(p.id)===t.lead&&p.section===s.section);
       Object.assign(s,{name:leader?.name,message:t.cry,featured:t.acts,pictures:[photo(t.photo),photo(t.second)].filter(Boolean)});
     }
-    const attending=draft?asAttendee:!!await one("SELECT 1 FROM reunion_tracker WHERE member=? AND status='attending'",me);
-    return invitation(stats,section,attending,true,{...c,heroPhoto:photo(c.hero)},draft);
+    const attending=draft?asAttendee:!!record;
+    const family=draft?{alumni:1,spouses:1,kids:2}:record?volunteerFamily(record):{alumni:0,spouses:0,kids:0};
+    let selection=boundedVolunteer({alumni:record?.signed_self,spouse:record?.signed_spouse,kids:record?.signed_kids},family),notice='';
+    if(draft&&attending&&u.searchParams.has('try')){
+      if(u.searchParams.get('action')==='clear')notice='Preview reset. No sign-up was saved.';
+      else{
+        const picked=volunteerChoice(u.searchParams,family);
+        if(picked && picked.alumni+picked.spouses+picked.kids){
+          selection=picked;
+          const row=stats.find(s=>s.section===section).volunteers;
+          for(const key of ['alumni','spouses','kids'])row[key]+=picked[key];
+          notice='Example added to Section '+section+'. The preview count changed; no sign-up was saved.';
+        }else notice='Choose at least one person to try the sign-up.';
+      }
+    }
+    if(!draft&&attending&&u.searchParams.get('volunteer')==='saved'&&selection.alumni+selection.spouses+selection.kids)notice='You’re on the board for Section '+section+'.';
+    if(!draft&&attending&&u.searchParams.get('volunteer')==='cleared'&&!(selection.alumni+selection.spouses+selection.kids))notice='Your sign-up was withdrawn.';
+    return invitation(stats,section,attending,true,{...c,heroPhoto:photo(c.hero)},draft,{
+      family,selection,notice,note:record?.note,sample:demo,
+      previewFields:field('section',section)+field('audience',attending?'attendee':'nonattendee')+field('width',u.searchParams.get('width')==='mobile'?'mobile':'Desktop')
+    });
   };
   if(path==='/tnite/studio'||path==='/tnite/preview'){
     if(!await editor())return missing();
@@ -624,6 +655,39 @@ async function route(req, env, record, setViewer, ctx) {
   if(path==='/tnite'){
     if(post||!live)return missing();
     return renderPage('T-NITE Wars',await renderEdition(live,await catalog(all),await ownSection(),false),member,{home:true,active:'/reunion'});
+  }
+  if(path==='/tnite/volunteer'){
+    if(!post||!live)return missing();
+    const f=await data(),action=f.get('action'),record=await volunteerRecord();
+    if(!record||!await ownSection())return new Response('Only confirmed attendees with a section can sign up.',{status:403});
+    if(action==='clear'){
+      await one('DELETE FROM tnite_volunteers WHERE member=? RETURNING member',me);
+      return redirect('/tnite?volunteer=cleared#tn-volunteer');
+    }
+    if(!live.signup)return new Response('Sign-ups aren’t open.',{status:403});
+    const choice=volunteerChoice(f,volunteerFamily(record)),note=String(f.get('note')??'').trim();
+    if(action!=='save'||!choice||!(choice.alumni+choice.spouses+choice.kids)||note.length>300)return invalid('Choose at least one attending family member and use at most 300 characters for the optional note.');
+    const result=await one(`INSERT INTO tnite_volunteers(member,alumni,spouse,kids,note,updated)
+      SELECT ?,?,?,?,?,? WHERE EXISTS(
+        SELECT 1 FROM reunion_tracker t JOIN roster_sections rs ON rs.member=t.member
+        LEFT JOIN reunion_logistics l ON l.member=t.member WHERE t.member=? AND t.status='attending' AND rs.section IN ('A','B','C','D') AND l.details IS ? AND t.spouse IS ? AND t.children IS ?
+      ) AND EXISTS(SELECT 1 FROM tnite_state WHERE live IS NOT NULL AND json_extract(live,'$.signup')=1)
+      ON CONFLICT(member) DO UPDATE SET alumni=excluded.alumni,spouse=excluded.spouse,kids=excluded.kids,note=excluded.note,updated=excluded.updated RETURNING member`,
+      me,choice.alumni,choice.spouses,choice.kids,note,now(),me,record.details,record.spouse,record.children);
+    return result?redirect('/tnite?volunteer=saved#tn-volunteer'):new Response('The reunion details or sign-up status changed. Please reload T-NITE.',{status:409});
+  }
+  if(path==='/tnite/volunteers' && !post && live){
+    const lead=await leadSection(),organizer=await editor();
+    if(!organizer&&!lead)return missing();
+    const rows=await all(`SELECT v.*,r.name,rs.section,t.spouse AS attending_spouse,t.children,l.details
+      FROM tnite_volunteers v JOIN roster r ON r.id=v.member JOIN roster_sections rs ON rs.member=v.member
+      JOIN reunion_tracker t ON t.member=v.member AND t.status='attending'
+      LEFT JOIN reunion_logistics l ON l.member=v.member WHERE rs.section IN ('A','B','C','D') AND (?=1 OR rs.section=?) ORDER BY rs.section,r.name`,+organizer,lead);
+    const entries=rows.flatMap(row=>{
+      const person=boundedVolunteer(row,volunteerFamily({...row,spouse:row.attending_spouse}));
+      return person.alumni+person.spouses+person.kids?[{...person,section:row.section,name:row.name,note:row.note}]:[];
+    });
+    return show('T-NITE volunteer roster',page.tniteVolunteers(entries));
   }
   if (path==='/') {
     const [{rows,next},meet,unlock,fresh] = await Promise.all([feed(9),meetSummary(),whatsappCompletion(),freshProfiles()]);
@@ -767,7 +831,7 @@ async function route(req, env, record, setViewer, ctx) {
     if (!reunion) return show('Classmates',directory);
     const tracker = await one("SELECT * FROM reunion_tracker WHERE member=? AND status='attending'",me);
     const saved = await one('SELECT details FROM reunion_logistics WHERE member=?',me);
-    return renderPage('December reunion',page.reunion(member,tracker,saved && parse(saved.details),directory,u.searchParams.get('saved')==='1',tnEnabled?await all('SELECT * FROM reunion_acts WHERE member=? ORDER BY id',me):[],tnEnabled?await ownSection():'',tnEnabled&&(await editor()||!!await leadSection()),tnEnabled,!!live?.signup),member,{home:true});
+    return renderPage('December reunion',page.reunion(member,tracker,saved && parse(saved.details),directory,u.searchParams.get('saved')==='1',tnEnabled&&(await editor()||!!await leadSection()),tnEnabled,!!live?.signup),member,{home:true});
   }
   const person = path.match(/^\/people\/(\d+)$/);
   if (person) {
