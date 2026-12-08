@@ -1,3 +1,4 @@
+import {literaryTeaser,literaryDesk,literaryArticle,literaryProfile} from './lsd.mjs';
 import {organizerSearchJS} from './tnite-search.mjs';
 import {studio,catalog,settings,teaser} from './tnite-studio.mjs';
 import {standings,invitation,volunteerFamily,boundedVolunteer,volunteerChoice,configuredLeaders,volunteerNames,outsideEligibility,mergeVolunteer} from './tnite.mjs';
@@ -852,10 +853,28 @@ async function route(req, env, record, setViewer, ctx) {
     });
     return show('T-NITE volunteer roster',page.tniteVolunteers(entries));
   }
+  const literaryPath=path.match(/^\/lsd(?:\/([a-z0-9-]{1,90}))?$/);
+  if(literaryPath){
+    if(post)return missing();
+    const slug=literaryPath[1];
+    const base=`FROM literary_articles a JOIN roster r ON r.id=a.author ${seedJoin} WHERE a.published=1`;
+    const entries=await all(`SELECT a.slug,a.author,a.title,a.deck,a.category,r.name,r.nickname,${portrait} AS portrait ${base} ORDER BY a.position,a.slug`,+pilot);
+    if(!slug)return entries.length?renderPage('Literary Symposium Desk',literaryDesk(entries),member,{home:true,active:'/'}):missing();
+    const summary=entries.find(a=>a.slug===slug);
+    if(!summary)return missing();
+    const copy=await one('SELECT body,photos FROM literary_articles WHERE slug=? AND published=1',slug);
+    if(!copy)return missing();
+    const photos=await all(`SELECT u.id,u.caption,p.id AS post,coalesce(a.title,'Campus memories') AS title
+      FROM json_each(?) j JOIN active_uploads u ON u.id=j.value JOIN posts p ON p.id=u.post
+      LEFT JOIN memory_albums a ON a.post=p.id WHERE ${postVisible}
+      AND u.type IN ('image/jpeg','image/png','image/webp') ORDER BY CAST(j.key AS INTEGER) LIMIT 12`,copy.photos);
+    const next=entries[(entries.indexOf(summary)+1)%entries.length];
+    return renderPage(summary.title,literaryArticle({...summary,...copy},photos,next!==summary?next:null),member,{home:true,active:'/'});
+  }
   if (path==='/') {
-    const [{rows,next},meet,unlock,fresh] = await Promise.all([feed(9),meetSummary(),whatsappCompletion(),freshProfiles()]);
+    const [{rows,next},meet,unlock,fresh,hasLiterary] = await Promise.all([feed(9),meetSummary(),whatsappCompletion(),freshProfiles(),one("SELECT 1 AS ready FROM literary_articles WHERE published=1 LIMIT 1")]);
     const tnHome=tnEnabled||tnState?.can_review?teaser():'';
-    return renderPage('Kal • Aaj • Aur Kal',page.home(rows,next,id(),me,meet,unlock,fresh,await faceNudge(env,me),!!await one("SELECT id FROM roster WHERE lower(trim(name))='sachin kumar suman'"),tnHome),member,{home:true,active:'/'});
+    return renderPage('Kal • Aaj • Aur Kal',page.home(rows,next,id(),me,meet,unlock,fresh,await faceNudge(env,me),!!await one("SELECT id FROM roster WHERE lower(trim(name))='sachin kumar suman'"),tnHome,hasLiterary?literaryTeaser():''),member,{home:true,active:'/'});
   }
   if (tnEnabled && path==='/admin/reunion-performances' && !post) {
     const lead=await leadSection();
@@ -1003,7 +1022,7 @@ async function route(req, env, record, setViewer, ctx) {
       FROM roster r LEFT JOIN members m ON m.id=r.id LEFT JOIN attendance a ON a.member=r.id ${seedJoin} WHERE r.id=?`,+pilot,key);
     if (!row) return missing();
     if(isMemorial(row.name))return renderPage(row.name,page.memorial(row,await posts(`EXISTS(SELECT 1 FROM (SELECT ? AS id) subject_ref WHERE ${aboutPerson('subject_ref.id')} AND NOT EXISTS(SELECT 1 FROM muted_subjects m WHERE m.post=p.id))`,[key],100,'p.created DESC,p.id DESC',key),id(),await loadTribute(env.MEDIA)),member,{home:true,active:'/remembering-sachin'});
-    const [seed,selected,section,photos,stories,profilePhotos,meet,yearbook] = await Promise.all([
+    const [seed,selected,section,photos,stories,profilePhotos,meet,yearbook,literary] = await Promise.all([
       one(`SELECT s.source_data FROM profile_seeds s WHERE s.roster_id=? AND ${visibleSeed}`,key,+pilot),
       all(`SELECT field,value,source FROM selected_profile_fields WHERE member=? AND pilot_only<=?
         AND field NOT IN ('thenPhotoObject','nowPhotoObject') ORDER BY priority`,key,+pilot),
@@ -1017,7 +1036,8 @@ async function route(req, env, record, setViewer, ctx) {
         UNION ALL SELECT substr(field,1,length(field)-11), 'profile-photo/'||member||'/'||substr(field,1,length(field)-11), ''
         FROM profile_fields WHERE member=? AND field IN ('thenPhotoObject','nowPhotoObject') AND value<>''`,key,key),
       meetSummary(key),
-      yearbookEntry(db,key,me,admin)
+      yearbookEntry(db,key,me,admin),
+      all("SELECT slug,title FROM literary_articles WHERE author=? AND published=1 ORDER BY position,slug",key)
     ]);
     const imported = parse(seed?.source_data);
     const details = {dorm:row.dorm,nickname:row.nickname,life:'',city:'',company:'',country:'',section:section?.section,education:'',professionalFocus:'',researchHighlight:''};
@@ -1025,7 +1045,7 @@ async function route(req, env, record, setViewer, ctx) {
       if (field.field==='section' && field.source==='selected_enrichment' && section) continue;
       details[field.field]=field.value;
     }
-    return renderPage(row.name,page.person({...row,lifeGenerated:!!String(details.life||'').trim()&&selected.filter(item=>item.field==='life').at(-1)?.source==='selected_enrichment',linkedin:imported['LinkedIn URL'],profileLinks:imported['Profile links']},attendanceNames[key===me?row.own_attendance:row.status],details,photos,stories,me,pilot,id(),Object.fromEntries(profilePhotos.map(photo=>[photo.slot,photo])),meet,key===me&&await faceSchema(db),yearbook,admin),member,{home:true,active:'/people'});
+    return renderPage(row.name,page.person({...row,literary:literaryProfile(literary),lifeGenerated:!!String(details.life||'').trim()&&selected.filter(item=>item.field==='life').at(-1)?.source==='selected_enrichment',linkedin:imported['LinkedIn URL'],profileLinks:imported['Profile links']},attendanceNames[key===me?row.own_attendance:row.status],details,photos,stories,me,pilot,id(),Object.fromEntries(profilePhotos.map(photo=>[photo.slot,photo])),meet,key===me&&await faceSchema(db),yearbook,admin),member,{home:true,active:'/people'});
   }
 
   if (path==='/photos-of-you' && !post) return await faceSchema(db)?show('Photos of you',page.photosOfYou(await photosOfYou(db,me),Math.max(0,Math.min(300,Number(u.searchParams.get('removed'))||0)))):missing();
