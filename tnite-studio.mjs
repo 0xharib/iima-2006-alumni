@@ -3,7 +3,7 @@ export const sections=['A','B','C','D'];
 const albums=['2dc153af-f608-4cbb-9bce-6d79facd5aeb','79a5f2a2-dc90-4ce0-b152-882eab38955a','d4950be8-6dda-4abe-9a7d-80be218d5250'];
 export async function catalog(all) {
   const [people,photos]=await Promise.all([
-    all(`SELECT r.id,r.name,s.section FROM roster r JOIN roster_sections s ON s.member=r.id LEFT JOIN members m ON m.id=r.id
+    all(`SELECT r.id,r.name,r.nickname,s.section FROM roster r JOIN roster_sections s ON s.member=r.id LEFT JOIN members m ON m.id=r.id
       WHERE coalesce(m.suspended,0)=0 AND s.section IN ('A','B','C','D') AND lower(trim(r.name))<>'sachin kumar suman' ORDER BY r.name`),
     all(`SELECT u.id,u.caption,p.id AS post,coalesce(a.title,'T-NITE memory') AS title,
         CASE WHEN a.cover=u.id THEN 1 ELSE 0 END AS cover
@@ -67,7 +67,9 @@ export async function studio({req,u,one,all,me,show,redirect,renderDraft,reviewO
     if(action==='save'){
       const tab=val('tab'), team=c.teams[tab];
       if(sections.includes(tab)){
+        const existing=[team.lead,team.colead,team.banter];
         for(const [k,n] of Object.entries({lead:12,colead:12,cry:200,banter:300,acts:1500,photo:100,second:100})){team[k]=val(k);if(team[k].length>n)return fail('A section field is too long.');}
+        if((team.lead!==existing[0]||team.colead!==existing[1])&&team.banter===existing[2])team.banter='';
       }else if(tab==='Event'){
         for(const [k,n] of Object.entries({rules:3000,scoring:2000,schedule:200,hero:100})){c[k]=val(k);if(c[k].length>n)return fail('An event field is too long.');}
         c.signup=f.has('signup');c.showScore=f.has('showScore');

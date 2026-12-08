@@ -176,3 +176,46 @@ test('leaderboard banter reacts to the latest ordering and does not invent a win
   assert.match(leaderboardBanter(build(9,8,3,2),'volunteers'),/Section A has first dibs.*Section D/);
   assert.match(leaderboardBanter(build(5,5,5,5),'volunteers'),/one tie/);
 });
+
+test('section leader controls are organizer-only, revision-safe, section-bound and draft-only',async()=>{
+  const {sqlite,session,call}=setup();
+  sqlite.exec("INSERT INTO tnite_reviewers VALUES(1); UPDATE tnite_state SET live=NULL,revision=revision+1,action='unpublish';");
+  const draft={teams:{A:{lead:'3',banter:'Only about the old leader',cry:'Bring the noise'},B:{lead:'4'}},rules:'Stay friendly'};
+  sqlite.prepare("UPDATE tnite_state SET draft=?,revision=revision+1,action='save'").run(JSON.stringify(draft));
+  const [organizer,attendee]=await Promise.all([1,2].map(n=>session(n,'face'+n)));
+  const get=()=>sqlite.prepare('SELECT revision,draft,live FROM tnite_state').get();
+  const write=(who,body)=>call('/tnite/organizer/leaders',who,{revision:String(get().revision),...body});
+  const home=await body(await call('/tnite',organizer));
+  assert.match(home,/Find an attendee/);
+  assert.match(home,/Search by name or nickname/);
+  assert.match(home,/Section leaders/);
+  assert.doesNotMatch(home,/select name="member"/);
+  assert.match(home,/src="\/tnite\/organizer-search.js\?v=1"/);
+  const script=await call('/tnite/organizer-search.js?v=1');
+  assert.equal(script.status,200);assert.match(script.headers.get('content-type'),/javascript/);
+  assert.equal((await write(attendee,{action:'add',member:'2',section:'A'})).status,404);
+  assert.equal((await write(organizer,{action:'add',member:'4',section:'A'})).status,400);
+  assert.equal((await write(organizer,{action:'add',member:'3',section:'A'})).status,400);
+  const added=await write(organizer,{action:'add',member:'2',section:'A'});
+  assert.equal(added.status,303);
+  let state=get(),d=JSON.parse(state.draft);
+  assert.deepEqual(d.teams.A,{lead:'3',colead:'2',banter:'',cry:'Bring the noise'});assert.equal(d.rules,'Stay friendly');
+  assert.equal(state.live,null);
+  assert.equal((await write(organizer,{action:'remove',member:'3',section:'A',revision:'3'})).status,409);
+  assert.equal((await write(organizer,{action:'remove',member:'3',section:'A'})).status,303);
+  state=get();d=JSON.parse(state.draft);assert.equal(d.teams.A.lead,'2');assert.equal(d.teams.A.colead,'');
+  const rendered=await body(await call('/tnite?leaders=A',organizer));
+  assert.match(rendered,/Section A leaders updated/);
+  assert.match(rendered,/Find a Section A classmate/);
+  assert.equal((await write(organizer,{action:'remove',member:'2',section:'A'})).status,303);
+  assert.equal(JSON.parse(get().draft).teams.A.lead,'');
+  assert.equal((await call('/tnite/studio',organizer,{revision:String(get().revision),action:'publish',reviewed:'1'})).status,403);
+});
+
+test('organizer search matches partial names, nicknames and accents',async()=>{
+  const {searchMatches,organizerSearchJS}=await import('../tnite-search.mjs');
+  assert.equal(searchMatches('Étienne Rao · Section A · Lefty','et ra'),true);
+  assert.equal(searchMatches('Étienne Rao · Section A · Lefty','left'),true);
+  assert.equal(searchMatches('Étienne Rao · Section A · Lefty','rao section b'),false);
+  assert.doesNotThrow(()=>new Function(organizerSearchJS));
+});

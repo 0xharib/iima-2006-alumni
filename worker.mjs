@@ -1,3 +1,4 @@
+import {organizerSearchJS} from './tnite-search.mjs';
 import {studio,catalog,settings,teaser} from './tnite-studio.mjs';
 import {standings,invitation,volunteerFamily,boundedVolunteer,volunteerChoice,configuredLeaders,volunteerNames} from './tnite.mjs';
 import {orientationRoute} from './orientation-admin.mjs';
@@ -143,6 +144,9 @@ async function route(req, env, record, setViewer, ctx) {
   const stylesheet = !post && path.match(/^\/styles\/site-([a-z0-9]+)\.css$/);
   if (stylesheet) return new Response(siteCSS,{headers:{'Content-Type':'text/css; charset=utf-8',
     'Cache-Control':stylesheet[1]===siteCSSVersion?'public, max-age=31536000, immutable':'public, max-age=300'}});
+  if(path==='/tnite/organizer-search.js'&&!post)return new Response(organizerSearchJS,{headers:{
+    'Content-Type':'application/javascript; charset=utf-8','Cache-Control':'public, max-age=86400'
+  }});
   if (path==='/social.js' && !post) return new Response(page.socialScript,{
     headers:{'Content-Type':'application/javascript; charset=utf-8','Cache-Control':'public, max-age=300'}});
   if (path==='/theme' && post) {
@@ -604,8 +608,8 @@ async function route(req, env, record, setViewer, ctx) {
       ...['Chaos','Confluence'].filter(label=>label.toLowerCase().includes(q.toLowerCase())).map(label=>({label,category:'Events',value:'new-event:'+label}))];
     return json([...people,...topics,...suggestions.filter(x=>!topics.some(t=>t.label.toLowerCase()===x.label.toLowerCase()))]);
   }
-  const tnRoute=path==='/tnite'||path==='/tnite/organizer'||path==='/tnite/volunteer'||path==='/tnite/volunteers'||path==='/tnite/studio'||path==='/tnite/preview'||path==='/admin/reunion-performances'||path==='/reunion/performances';
-  const tnState=tnRoute||path==='/'||path==='/reunion'?await one(`SELECT live,draft,
+  const tnRoute=path==='/tnite'||path==='/tnite/organizer'||path==='/tnite/organizer/leaders'||path==='/tnite/volunteer'||path==='/tnite/volunteers'||path==='/tnite/studio'||path==='/tnite/preview'||path==='/admin/reunion-performances'||path==='/reunion/performances';
+  const tnState=tnRoute||path==='/'||path==='/reunion'?await one(`SELECT live,draft,revision,
     EXISTS(SELECT 1 FROM tnite_reviewers) AS review_only,
     EXISTS(SELECT 1 FROM tnite_reviewers r JOIN tnite_editors e ON e.member=r.member WHERE r.member=?) AS can_review
     FROM tnite_state WHERE id=1`,me):null;
@@ -615,7 +619,14 @@ async function route(req, env, record, setViewer, ctx) {
   const editor=async()=>!!await one('SELECT member FROM tnite_editors WHERE member=?',me);
   const canOrganize=async()=>tnState?.review_only?!!tnState.can_review:!!live&&await editor();
   const leadSection=async()=>{const section=await ownSection(),team=live?.teams?.[section];return [team?.lead,team?.colead].includes(String(me))?section:'';};
-  const organizerRoster=()=>all(`SELECT r.id,r.name,rs.section FROM reunion_tracker t JOIN roster r ON r.id=t.member
+  const organizerAuthorizedSQL=`EXISTS(SELECT 1 FROM tnite_editors e WHERE e.member=?) AND
+    ((EXISTS(SELECT 1 FROM tnite_reviewers) AND EXISTS(SELECT 1 FROM tnite_reviewers WHERE member=?)) OR
+    (NOT EXISTS(SELECT 1 FROM tnite_reviewers) AND EXISTS(SELECT 1 FROM tnite_state WHERE live IS NOT NULL)))`;
+  const eligibleLeaderSQL=`EXISTS(
+    SELECT 1 FROM roster r JOIN roster_sections rs ON rs.member=r.id LEFT JOIN members m ON m.id=r.id
+    WHERE r.id=? AND rs.section=? AND coalesce(m.suspended,0)=0 AND lower(trim(r.name))<>'sachin kumar suman'
+  )`;
+  const organizerRoster=()=>all(`SELECT r.id,r.name,r.nickname,rs.section FROM reunion_tracker t JOIN roster r ON r.id=t.member
     JOIN roster_sections rs ON rs.member=r.id LEFT JOIN members m ON m.id=r.id
     WHERE t.status='attending' AND rs.section IN ('A','B','C','D') AND coalesce(m.suspended,0)=0 ORDER BY r.name`);
   const demoFamily={alumni:1,spouses:1,kids:2};
@@ -663,8 +674,13 @@ async function route(req, env, record, setViewer, ctx) {
     }
     if(!draft&&attending&&u.searchParams.get('volunteer')==='saved'&&selection.alumni+selection.spouses+selection.kids)notice='You’re on the board for Section '+section+'.';
     if(!draft&&attending&&u.searchParams.get('volunteer')==='cleared'&&!(selection.alumni+selection.spouses+selection.kids))notice='Your sign-up was withdrawn.';
+    const organizer=showOrganizer?{
+      options,entries,leaders,saved:u.searchParams.get('organizer'),leaderOptions:choices.people,
+      leaderDraft:configuredLeaders(settings(tnState.draft,[]).teams,choices.people),revision:tnState.revision,
+      sectionSaved:['A','B','C','D'].includes(u.searchParams.get('leaders'))?u.searchParams.get('leaders'):''
+    }:null;
     return invitation(stats,section,attending,true,{...c,heroPhoto:photo(c.hero),archive:allowed?choices.photos:[]},draft,{
-      family,selection,notice,names:record?volunteerNames(record):{},note:record?.note,sample:demo,homePilot,organizer:showOrganizer?{options,entries,leaders,saved:u.searchParams.get('organizer')}:null,
+      family,selection,notice,names:record?volunteerNames(record):{},note:record?.note,sample:demo,homePilot,organizer,
       previewFields:field('section',section)+field('audience',attending?'attendee':'nonattendee')+field('width',u.searchParams.get('width')==='mobile'?'mobile':'Desktop')
     });
   };
@@ -722,9 +738,7 @@ async function route(req, env, record, setViewer, ctx) {
     if(!post||!await canOrganize())return missing();
     const f=await data(),target=Number(f.get('member')),idea=String(f.get('idea')??'').trim(),action=f.get('action');
     if(!Number.isSafeInteger(target)||target<1||idea.length>180)return invalid('Choose an attendee and keep the role under 180 characters.');
-    const authorized=`EXISTS(SELECT 1 FROM tnite_editors e WHERE e.member=?) AND
-      ((EXISTS(SELECT 1 FROM tnite_reviewers) AND EXISTS(SELECT 1 FROM tnite_reviewers WHERE member=?)) OR
-      (NOT EXISTS(SELECT 1 FROM tnite_reviewers) AND EXISTS(SELECT 1 FROM tnite_state WHERE live IS NOT NULL)))`;
+    const authorized=organizerAuthorizedSQL;
     if(action==='remove'){
       await one(`DELETE FROM tnite_organizer_lineup WHERE member=? AND ${authorized} RETURNING member`,target,me,me);
       return redirect('/tnite?organizer=removed#tn-organizer');
@@ -737,6 +751,29 @@ async function route(req, env, record, setViewer, ctx) {
       )
       ON CONFLICT(member) DO UPDATE SET idea=excluded.idea,actor=excluded.actor,updated=excluded.updated RETURNING member`,target,idea,me,now(),me,me,target);
     return saved?redirect('/tnite?organizer=saved#tn-organizer'):invalid('Only confirmed attendees can be pre-volunteered.');
+  }
+  if(path==='/tnite/organizer/leaders'){
+    if(!post||!await canOrganize())return missing();
+    const f=await data(),action=f.get('action'),section=String(f.get('section')??''),target=Number(f.get('member'));
+    if(!['A','B','C','D'].includes(section)||!Number.isSafeInteger(target)||target<1||!['add','remove'].includes(action))return invalid('Choose a section and a classmate.');
+    if(String(f.get('revision'))!==String(tnState.revision))return new Response('The draft changed. Reload T-NITE and try again.',{status:409});
+    const draft=JSON.parse(tnState.draft),team={...draft.teams?.[section]};
+    const old=[...new Set([team.lead,team.colead].filter(Boolean).map(String))],id=String(target);
+    let next;
+    if(action==='add'){
+      if(!await one(`SELECT 1 WHERE ${eligibleLeaderSQL}`,target,section))return invalid('Choose an active classmate from that section.');
+      if(old.includes(id))return invalid('That classmate already leads this section.');
+      if(old.length>=2)return invalid('Remove a leader before adding another.');
+      next=[...old,id];
+    }else{
+      if(!old.includes(id))return invalid('That classmate is not a leader in this section.');
+      next=old.filter(v=>v!==id);
+    }
+    draft.teams={...draft.teams,[section]:{...team,lead:next[0]||'',colead:next[1]||'',banter:''}};
+    const changed=await one(`UPDATE tnite_state SET draft=?,revision=revision+1,actor=?,changed=?,action='save'
+      WHERE id=1 AND revision=? AND ${organizerAuthorizedSQL} ${action==='add'?`AND ${eligibleLeaderSQL}`:''} RETURNING revision`,
+      JSON.stringify(draft),me,now(),tnState.revision,me,me,...(action==='add'?[target,section]:[]));
+    return changed?redirect('/tnite?leaders='+section+'#tn-leader-settings'):new Response('The draft or roster changed. Reload T-NITE and try again.',{status:409});
   }
   if(path==='/tnite/volunteers' && !post && (live||tnState?.can_review)){
     const lead=await leadSection(),organizer=await canOrganize();

@@ -118,21 +118,43 @@ function volunteer({own,attending,config,preview,family,selection,note,notice,pr
     ${simulationUI?'':'<p class="tn-form-note">Only counts appear on the leaderboard. <a href="/reunion#reunion-details">Edit your family details</a>.</p>'}
   </form>`:''}</section>`;
 }
-export function organizerPanel({options,entries,leaders,saved}){
+function namePicker(id,label,options){
+  return `<fieldset class="tn-name-picker" data-tn-pick><legend>${e(label)}</legend>
+    <div class="tn-name-query"><label for="tn-name-${id}">Search by name or nickname</label><input id="tn-name-${id}" type="search" maxlength="100" autocomplete="off" aria-controls="tn-results-${id}" placeholder="Start typing a name…" aria-describedby="tn-status-${id}"></div>
+    <p id="tn-status-${id}" class="tn-search-status" data-tn-pick-status aria-live="polite"></p>
+    <p class="tn-search-selected" data-tn-selected hidden aria-live="polite"></p>
+    <div class="tn-results" id="tn-results-${id}">${options.map((p,i)=>{
+      const label=p.name+' · Section '+p.section;
+      return `<label data-tn-result="${e(label+' '+(p.nickname||''))}" data-tn-label="${e(label)}"><input type="radio" name="member" value="${p.id}" ${i===0?'required':''}>
+      <span>${e(p.name)} <small>Section ${e(p.section)}${p.nickname&&p.nickname.trim()!==p.name.trim()?' · '+e(p.nickname):''}</small></span></label>`;
+    }).join('')||'<p>No eligible classmates.</p>'}</div></fieldset>`;
+}
+export function organizerPanel({options,entries,leaders,saved,leaderDraft,leaderOptions,revision,sectionSaved}){
   const names=new Map([...options,...leaders].map(p=>[Number(p.id),p]));
   const active=new Map(entries.map(p=>[Number(p.member),p]));
   const rows=[...new Set([...leaders.map(p=>Number(p.id)),...active.keys()])];
   return `<section class="tn-organizer" id="tn-organizer"><details ${saved?'open':''}><summary>Organizer tools · Pre-volunteer someone</summary>
     <p>Section leads already count. Add an attending classmate and an optional role. Names and notes stay in organizer tools. <a href="/tnite/volunteers">See full volunteer roster</a></p>
     ${saved?`<p role="status">${saved==='removed'?'Organizer entry removed. Any self-signup or leader spot still counts.':'Organizer entry saved.'}</p>`:''}
-    <form action="/tnite/organizer" method="post" class="tn-organizer-form"><label>Classmate<select name="member" required><option value="">Choose an attendee</option>
-    ${options.map(p=>`<option value="${p.id}">${e(p.name)} · Section ${e(p.section)}</option>`).join('')}</select></label>
-    <label>What are they doing? <input name="idea" maxlength="180" placeholder="Opening song, emcee, backstage…"></label><button name="action" value="save">Pre-volunteer / update</button></form>
+    <form action="/tnite/organizer" method="post" class="tn-organizer-form">${namePicker('attendee','Find an attendee',options)}
+    <label>What are they doing? <input name="idea" maxlength="180" placeholder="Opening song, emcee, backstage…"></label><button type="submit" name="action" value="save">Pre-volunteer / update</button></form>
     ${rows.length?`<ul>${rows.map(id=>{const p=names.get(id);if(!p)return '';const entry=active.get(id),lead=leaders.some(l=>Number(l.id)===id);
       return `<li><b>${e(p.name)}</b> · Section ${e(p.section)}${lead?' · Lead':''}${entry?.idea?`<span> · ${e(entry.idea)}</span>`:''}
         ${entry?`<form action="/tnite/organizer" method="post">${field('member',id)}<button name="action" value="remove">Remove organizer entry</button></form>`:''}</li>`;
     }).join('')}</ul>`:''}
-    </details></section>`;
+    </details>
+    <details id="tn-leader-settings" ${sectionSaved?'open':''}><summary>Organizer tools · Section leaders</summary>
+    <p>Add or remove up to two leaders per section. Changes save to the draft and don’t publish the page. Removing a leader doesn’t remove an existing volunteer sign-up.</p>
+    ${sectionSaved?`<p role="status">Section ${e(sectionSaved)} leaders updated.</p>`:''}
+    <div class="tn-leader-settings-grid">${sections.map(section=>{
+      const current=leaderDraft.filter(p=>p.section===section), roster=leaderOptions.filter(p=>p.section===section&&!current.some(x=>Number(x.id)===Number(p.id)));
+      const hidden=field('section',section)+field('revision',revision);
+      return `<details class="tn-leader-settings-card" ${sectionSaved===section?'open':''}><summary>Section ${section} <small>${current.length}/2 leaders</small></summary>
+        ${current.length?`<ul>${current.map(p=>`<li><b>${e(p.name)}</b> · ${e(p.role)} <form action="/tnite/organizer/leaders" method="post">${hidden}${field('member',p.id)}<button name="action" value="remove" aria-label="Remove ${e(p.name)} as Section ${section} leader">Remove</button></form></li>`).join('')}</ul>`:'<p>No leader yet.</p>'}
+        ${current.length<2&&roster.length?`<form class="tn-leader-add" action="/tnite/organizer/leaders" method="post">${hidden}${namePicker('leader-'+section,'Find a Section '+section+' classmate',roster)}<button type="submit" name="action" value="add">Add leader</button></form>`:current.length===2?'<p>Remove a leader before adding another.</p>':''}
+      </details>`;
+    }).join('')}</div></details>
+    <script src="/tnite/organizer-search.js?v=1" defer></script></section>`;
 }
 export function invitation(sections,own,attending,standalone,config,preview=false,formState={}) {
   const heading=standalone?'h1':'h2';
