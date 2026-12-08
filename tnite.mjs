@@ -253,11 +253,15 @@ export function invitation(sections,own,attending,standalone,config,preview=fals
   }
   const photos=[...gallery.values()].slice(0,6);
   const acts=sections.filter(s=>s.featured).map(s=>`<li><b>${e(s.section)}</b><span>${e(s.featured).replaceAll('\n','<br>')}</span></li>`).join('');
-  const cards=sections.map(s=>`<article class="tn-team flag-${s.section}"><span class="tn-initial" aria-hidden="true">${s.section}</span>
+  const captainLines={A:"Section A calls it rehearsal. The rest of us call it a noise complaint.",B:"Section B has dibs on the stage. The other sections are welcome to appeal.",C:"Section C is taking pledges: one chorus per household.",D:"Section D calls it a friendly rivalry. The fine print says otherwise."};
+  const cards=sections.map(s=>{
+    const banter=s.banter || (s.leaders?.length?captainLines[s.section]:"");
+    return `<article class="tn-team flag-${s.section}"><span class="tn-initial" aria-hidden="true">${s.section}</span>
     <h4>SECTION ${s.section}${own===s.section?' <small>YOUR SECTION</small>':''}</h4>${s.message?`<p class="tn-quote">“${e(s.message)}”</p>`:''}
     <div class="tn-leaders">${s.leaders?.length?s.leaders.map(p=>`<a class="tn-lead" href="/people/${p.id}">
       ${p.portrait?`<img src="/media/${e(p.portrait)}?w=256" alt="" loading="lazy">`:`<span class="tn-avatar" aria-hidden="true">${e(p.name.trim().split(/\s+/).slice(0,2).map(x=>x[0]).join(''))}</span>`}
-      <span><small>${e(p.role)}</small>${e(p.name)}</span></a>`).join(''):'<p>Lead to be announced</p>'}</div>${s.banter?`<p class="tn-leader-banter">${e(s.banter)}</p>`:''}</article>`).join('');
+      <span><small>${e(p.role)}</small>${e(p.name)}</span></a>`).join(''):'<p>Lead to be announced</p>'}</div>${banter?`<p class="tn-leader-banter">${e(banter)}</p>`:''}</article>`;
+  }).join('');
   return `<section class="tn-war" id="t-nite-wars" aria-labelledby="tn-title">
     <header class="tn-hero"><div class="tn-over"><span>IIMA · Class of ’06</span><span>Jaipur / 20-year reunion</span></div>
     <div class="tn-bill"><div><p class="tn-label">Four sections. One stage.</p><${heading} id="tn-title">T-NITE WARS<br><em>ARE BACK.</em></${heading}>

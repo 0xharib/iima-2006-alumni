@@ -69,7 +69,7 @@ export async function studio({req,u,one,all,me,show,redirect,renderDraft,reviewO
       if(sections.includes(tab)){
         const existing=[team.lead,team.colead,team.banter];
         for(const [k,n] of Object.entries({lead:12,colead:12,cry:200,banter:300,acts:1500,photo:100,second:100})){team[k]=val(k);if(team[k].length>n)return fail('A section field is too long.');}
-        if((team.lead!==existing[0]||team.colead!==existing[1])&&team.banter===existing[2])team.banter='';
+        if(existing.slice(0,2).some(id=>id && id!==team.lead && id!==team.colead) && team.banter===existing[2])team.banter='';
       }else if(tab==='Event'){
         for(const [k,n] of Object.entries({rules:3000,scoring:2000,schedule:200,hero:100})){c[k]=val(k);if(c[k].length>n)return fail('An event field is too long.');}
         c.signup=f.has('signup');c.showScore=f.has('showScore');

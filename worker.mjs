@@ -824,7 +824,7 @@ async function route(req, env, record, setViewer, ctx) {
       if(!old.includes(id))return invalid('That classmate is not a leader in this section.');
       next=old.filter(v=>v!==id);
     }
-    draft.teams={...draft.teams,[section]:{...team,lead:next[0]||'',colead:next[1]||'',banter:''}};
+    draft.teams={...draft.teams,[section]:{...team,lead:next[0]||'',colead:next[1]||'',...(action==='remove'?{banter:''}:{})}};
     const changed=await one(`UPDATE tnite_state SET draft=?,revision=revision+1,actor=?,changed=?,action='save'
       WHERE id=1 AND revision=? AND ${organizerAuthorizedSQL} ${action==='add'?`AND ${eligibleLeaderSQL}`:''} RETURNING revision`,
       JSON.stringify(draft),me,now(),tnState.revision,me,me,...(action==='add'?[target,section]:[]));
