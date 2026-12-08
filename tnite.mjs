@@ -226,7 +226,7 @@ function householdEditor(){
     </div>`).join('')}</div></fieldset>`;
 }
 function rosterSection(section,entries,open){
-  return `<details class="tn-leader-settings-card" ${open?'open':''}><summary>Section ${e(section)} <small>${entries.length} ${entries.length===1?'household':'households'}</small></summary>
+  return `<details class="tn-leader-settings-card" ${open?'open':''}><summary>Section ${e(section)} <small>${entries.length} ${entries.length===1?'signup':'signups'}</small></summary>
     ${entries.length?`<ul>${entries.map(row=>`<li>
       <a href="/people/${row.id}"><strong>${e(row.name)}</strong></a>
       <p>${row.alumni?'Alum · ':''}${row.spouses?'Spouse · ':''}${row.kids?row.kids+(row.kids===1?' kid · ':' kids · '):''}<a href="/people/${row.id}">Open profile</a></p>
