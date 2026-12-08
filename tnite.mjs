@@ -1,3 +1,4 @@
+import {boardPreview} from './tnite-board-preview.mjs';
 import {escape as e,field} from './views.mjs';
 import {reunionValues} from './reunion.mjs';
 
@@ -116,7 +117,8 @@ function board(sections,key,kicker,title,empty){
       const segments=participation?`<span class="tn-segment-alumni" style="width:${(count/max*100).toFixed(3)}%"></span>`:
         categories.filter(([kind])=>row[kind]>0).map(([kind])=>`<span class="tn-segment-${kind}" style="width:${(row[kind]/max*100).toFixed(3)}%"></span>`).join('');
       return `<li data-board="${key}" data-section="${s.section}" data-total="${count}">
-      <div class="tn-row"><span class="tn-rank">${count?'#'+(first+1):'·'}</span><span class="tn-letter flag-${s.section}">${s.section}</span><b>Section ${s.section}</b><strong>${count}</strong></div>
+      ${boardPreview({board:key,section:s.section,counts:row,alumniNames:s.previewAlumni,
+        summary:`<span class="tn-row"><span class="tn-rank">${count?'#'+(first+1):'·'}</span><span class="tn-letter flag-${s.section}">${s.section}</span><b>Section ${s.section}</b><strong>${count}</strong></span>`})}
       <div class="tn-track${participation?'':' tn-attendance-track'}" ${participation?'aria-hidden="true"':`role="img" aria-label="${mix}" title="${mix}"`}>${segments}</div></li>`;
     }).join('')}</ol><p class="tn-board-banter">${e(leaderboardBanter(sections,key))}</p></section>`;
 }
@@ -145,10 +147,13 @@ function raceBoard(sections,race){
   const rows=rankRace(sections,race.key),sum=rows.reduce((n,r)=>n+r.count,0);
   return `<section class="tn-board tn-race-board" id="tn-race-${race.key}"><p class="tn-label">${race.label}</p>
     <div class="tn-board-top"><h3>${race.title}</h3><strong aria-label="${sum} across all sections">${sum}</strong></div>
-    <ol>${rows.map(r=>`<li data-race="${race.key}" data-section="${r.section}" data-count="${r.count}" data-rank="${r.rank??''}">
-      <div class="tn-race-row"><span class="tn-rank">${r.rank?'#'+r.rank:'·'}</span><span class="tn-letter flag-${r.section}">${r.section}</span><b>Section ${r.section}</b>
-      <small>${r.count}/${r.eligible}</small><strong>${rateLabel(r.count,r.eligible)}</strong></div>
-      <div class="tn-track" aria-hidden="true"><span class="tn-segment-${race.key}" style="width:${r.eligible?(r.count/r.eligible*100).toFixed(3):0}%"></span></div></li>`).join('')}</ol>
+    <ol>${rows.map(r=>{
+      const s=sections.find(x=>x.section===r.section);
+      return `<li data-race="${race.key}" data-section="${r.section}" data-count="${r.count}" data-rank="${r.rank??''}">
+      ${boardPreview({board:race.key,section:r.section,counts:s.volunteers,alumniNames:s.previewAlumni,
+        summary:`<span class="tn-race-row"><span class="tn-rank">${r.rank?'#'+r.rank:'·'}</span><span class="tn-letter flag-${r.section}">${r.section}</span><b>Section ${r.section}</b><small>${r.count}/${r.eligible}</small><strong>${rateLabel(r.count,r.eligible)}</strong></span>`})}
+      <div class="tn-track" aria-hidden="true"><span class="tn-segment-${race.key}" style="width:${r.eligible?(r.count/r.eligible*100).toFixed(3):0}%"></span></div></li>`;
+    }).join('')}</ol>
     <p class="tn-board-banter">${e(raceJoke(rows,race))}</p></section>`;
 }
 function rulesNotes(config){
@@ -189,7 +194,7 @@ function volunteer({own,attending,config,preview,family,selection,note,notice,pr
     <label class="tn-note" for="tn-family-note">Anything else?<textarea id="tn-family-note" name="note" rows="2" maxlength="300" placeholder="Anything your section lead should know?">${e(note||'')}</textarea></label></details>`}
     <div class="tn-form-actions"><button class="tn-join" name="action" value="save">${simulationUI?'Try sign-up':picked?'Update our sign-up':'Count us in'}</button>
     ${picked?`<button class="tn-remove" name="action" value="clear">${simulationUI?'Reset example':'Withdraw our sign-up'}</button>`:''}</div>
-    ${simulationUI?'':'<p class="tn-form-note">Only counts appear on the leaderboard. <a href="/reunion#reunion-details">Edit your family details</a>.</p>'}
+    ${simulationUI?'':'<p class="tn-form-note">Other attendees see counts only. Your section leaders and T-NITE admins can see signup details. <a href="/reunion#reunion-details">Edit your family details</a>.</p>'}
   </form>`:outside?`<form class="tn-signup tn-support-form" action="${simulationUI?'/tnite/preview':'/tnite/support'}#tn-volunteer" method="${simulationUI?'get':'post'}">
     ${simulationUI?previewFields:''}
     <p class="tn-label">From the outside benches</p><h3>Supporting my Govt from Outside</h3>
@@ -220,12 +225,24 @@ function householdEditor(){
       <label class="tn-talent" for="tn-org-idea-${slot}">What are they doing? <small>optional</small><input id="tn-org-idea-${slot}" name="idea_${slot}" maxlength="180" placeholder="Emcee, dance, backstage…" disabled></label>
     </div>`).join('')}</div></fieldset>`;
 }
-export function organizerPanel({options,entries,leaders,saved,leaderDraft,leaderOptions,revision,sectionSaved}){
+function rosterSection(section,entries,open){
+  return `<details class="tn-leader-settings-card" ${open?'open':''}><summary>Section ${e(section)} <small>${entries.length} ${entries.length===1?'household':'households'}</small></summary>
+    ${entries.length?`<ul>${entries.map(row=>`<li>
+      <a href="/people/${row.id}"><strong>${e(row.name)}</strong></a>
+      <p>${row.alumni?'Alum · ':''}${row.spouses?'Spouse · ':''}${row.kids?row.kids+(row.kids===1?' kid · ':' kids · '):''}<a href="/people/${row.id}">Open profile</a></p>
+      ${row.ideaLines.length?`<ul class="tn-organizer-roles">${row.ideaLines.map(([label,idea])=>`<li>${e(label)}: ${e(idea)}</li>`).join('')}</ul>`:''}
+      ${row.note?`<p>${e(row.note)}</p>`:''}</li>`).join('')}</ul>`:'<p>No one has signed up yet.</p>'}</details>`;
+}
+export function organizerPanel({options,entries,leaders,manageEntries=[],scope='',admin=true,saved,leaderDraft=[],leaderOptions=[],revision,sectionSaved}){
   const names=new Map([...options,...leaders].map(p=>[Number(p.id),p]));
   const active=new Map(entries.map(p=>[Number(p.member),p]));
   const rows=[...new Set([...leaders.map(p=>Number(p.id)),...active.keys()])];
-  return `<section class="tn-organizer" id="tn-organizer"><details ${saved?'open':''}><summary>Organizer tools · Pre-volunteer someone</summary>
-    <p>Section leads already count. Add an attendee, spouse or kids from their confirmed household, with an optional role for each. Names and notes stay in organizer tools. <a href="/tnite/volunteers">See full volunteer roster</a></p>
+  return `<section class="tn-organizer" id="tn-organizer" aria-labelledby="tn-leaders-title">
+    <p class="tn-label">Performance planning</p><h2 id="tn-leaders-title">Leaders</h2>
+    <p>${scope?'Coordinate Section '+e(scope)+'’s lineup.':'Coordinate lineups by section.'} Open a classmate’s profile to get in touch. Signup ideas and notes are only shown to section leaders and T-NITE admins.</p>
+    <div class="tn-leader-settings-grid">${(scope?[scope]:sections).map(section=>rosterSection(section,manageEntries.filter(row=>row.section===section),!!scope)).join('')}</div>
+    <details ${saved?'open':''}><summary>Pre-volunteer someone</summary>
+    <p>Section leaders already count. After you’ve spoken to an attendee, add them or someone in their confirmed household and note what they plan to do.</p>
     ${saved?`<p role="status">${saved==='removed'?'Organizer entry removed. Any self-signup or leader spot still counts.':'Organizer entry saved.'}</p>`:''}
     <form action="/tnite/organizer" method="post" class="tn-organizer-form tn-organizer-household-form">
       ${field('household','1')}${namePicker('attendee','Find an attendee',options,active)}${householdEditor()}
@@ -235,8 +252,9 @@ export function organizerPanel({options,entries,leaders,saved,leaderDraft,leader
       return `<li><b>${e(p.name)}</b> · Section ${e(p.section)}${lead?' · Lead':''}${entry?`<ul class="tn-organizer-roles">${Object.entries(organizerPeople(entry)).map(([slot,idea])=>`<li>${slot==='self'?'Alum':slot==='spouse'?'Spouse':'Child '+(Number(slot.slice(3))+1)}${idea?' · '+e(idea):''}</li>`).join('')}</ul>`:''}
         ${entry?`<form action="/tnite/organizer" method="post">${field('member',id)}<button name="action" value="remove">Remove organizer entry</button></form>`:''}</li>`;
     }).join('')}</ul>`:''}
-    </details>
-    <details id="tn-leader-settings" ${sectionSaved?'open':''}><summary>Organizer tools · Section leaders</summary>
+    </details></section>
+    ${admin?`<section class="tn-organizer" id="tn-admins" aria-labelledby="tn-admins-title"><p class="tn-label">Section access</p><h2 id="tn-admins-title">Admins</h2>
+    <details id="tn-leader-settings" ${sectionSaved?'open':''}><summary>Add or remove section leaders</summary>
     <p>Add or remove up to two leaders per section. Changes save to the draft and don’t publish the page. Removing a leader doesn’t remove an existing volunteer sign-up.</p>
     ${sectionSaved?`<p role="status">Section ${e(sectionSaved)} leaders updated.</p>`:''}
     <div class="tn-leader-settings-grid">${sections.map(section=>{
@@ -246,8 +264,8 @@ export function organizerPanel({options,entries,leaders,saved,leaderDraft,leader
         ${current.length?`<ul>${current.map(p=>`<li><b>${e(p.name)}</b> · ${e(p.role)} <form action="/tnite/organizer/leaders" method="post">${hidden}${field('member',p.id)}<button name="action" value="remove" aria-label="Remove ${e(p.name)} as Section ${section} leader">Remove</button></form></li>`).join('')}</ul>`:'<p>No leader yet.</p>'}
         ${current.length<2&&roster.length?`<form class="tn-leader-add" action="/tnite/organizer/leaders" method="post">${hidden}${namePicker('leader-'+section,'Find a Section '+section+' classmate',roster)}<button type="submit" name="action" value="add">Add leader</button></form>`:current.length===2?'<p>Remove a leader before adding another.</p>':''}
       </details>`;
-    }).join('')}</div></details>
-    <script src="/tnite/organizer-search.js?v=2" defer></script></section>`;
+    }).join('')}</div></details></section>`:''}
+    <script src="/tnite/organizer-search.js?v=2" defer></script>`;
 }
 export function invitation(sections,own,attending,standalone,config,preview=false,formState={}) {
   const heading=standalone?'h1':'h2';
@@ -275,7 +293,7 @@ export function invitation(sections,own,attending,standalone,config,preview=fals
     ${archiveFrame(config.heroPhoto,true)||'<div class="tn-stub" aria-hidden="true"><span>ADMIT<br>ALL FOUR</span><small>SECTION WARS / IIMA / ’06</small></div>'}</div>
     <div class="tn-chants" aria-hidden="true"><span>SECTION A</span><span>★</span><span>SECTION B</span><span>★</span><span>SECTION C</span><span>★</span><span>SECTION D</span></div></header>
     <div class="tn-paper" id="tn-standings"><p class="tn-label">01 / The scoreboards</p><h2>Who’s bringing the noise?</h2>
-    <p>Six races. Six chances for a different section to get insufferable.</p>
+    <p>Six races. Six chances for a different section to get insufferable. Tap a section to see the breakdown.</p>
     ${formState.sample?'<p class="tn-sample">Staging example · fictional counts</p>':''}
     <div class="tn-boards">${board(sections,'attendance','01 / WHO’S COMING','Jaipur Roll Call')}${board(sections,'volunteers','02 / WHO’S IN','T-NITE Roll Call')}</div>
     <div class="tn-race-intro"><h3>More ways to win</h3><p>The four races below rank sections by the share of each group taking part. Outside support is out of alumni not RSVP’d yes.</p><p class="tn-swipe-hint">Swipe for the next race ›</p></div>

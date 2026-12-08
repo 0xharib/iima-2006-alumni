@@ -143,7 +143,8 @@ test('organizer entries require permission, deduplicate live signups and preserv
   assert.match(a,/id="tn-pick-kid1" type="checkbox" name="kid" value="1"/);
   assert.match(a,/name="idea_kid1"/);
   assert.equal((await call(url,attendee,data)).status,404);
-  assert.equal((await call(url,lead,data)).status,404);
+  assert.equal((await call(url,lead,data)).status,303);
+  assert.equal((await call(url,nonSectionLead,data)).status,404);
   assert.equal((await call(url,reviewer,{...data,member:'1'})).status,400);
   for(let i=0;i<2;i++)assert.equal((await call(url,reviewer,data)).status,303);
   row(await body(await call('/tnite',attendee)),'volunteers','A',2);
@@ -316,4 +317,50 @@ test('Jaipur Roll Call stacks the attendee mix on a shared scale without changin
   assert.match(page,/class="tn-attendance-legend" aria-label="Attendee mix"/);
   assert.equal((page.match(/class="tn-track tn-attendance-track"/g)||[]).length,4);
   assert.match(page,/<li data-board="volunteers" data-section="A" data-total="1">[\s\S]*?<div class="tn-track" aria-hidden="true">/);
+});
+
+test('the Leaders area scopes roster details, clickable previews, and pre-volunteering to the active section',async()=>{
+  const {sqlite,session,call,live}=setup();
+  const [admin,attendee,leadA,leadB]=await Promise.all([1,2,3,4].map(i=>session(i,'caac'+i)));
+  assert.equal((await call(sign,attendee,{action:'save',self:'1',spouse:'1',idea_self:'A private duet',idea_spouse:'A private drum part'})).status,303);
+  assert.equal((await call(sign,leadB,{action:'save',self:'1',idea_self:'B confidential role'})).status,303);
+  const yours=await body(await call('/tnite',leadA));
+  const privatePanel=yours.slice(yours.indexOf('id="tn-organizer"'));
+  assert.match(privatePanel,/<h2 id="tn-leaders-title">Leaders/);
+  assert.match(privatePanel,/\/people\/2[\s\S]*A private duet[\s\S]*A private drum part/);
+  assert.doesNotMatch(yours,/B confidential role|id="tn-admins"/);
+  assert.doesNotMatch(await body(await call('/tnite',leadB)),/A private duet|A private drum part/);
+  const all=await body(await call('/tnite',admin));
+  assert.match(all,/id="tn-leaders-title"[\s\S]*A private duet[\s\S]*B confidential role[\s\S]*<h2 id="tn-admins-title">Admins/);
+  const previewCounts=/<details class="tn-board-preview" data-tn-board-preview="volunteers" data-section="A">[\s\S]*?<\/details>/;
+  const publicHTML=await body(await call('/tnite',attendee));
+  assert.match(publicHTML,previewCounts);
+  assert.doesNotMatch(publicHTML.match(previewCounts)[0],/Test Classmate|A private duet|A private drum part/);
+  assert.match(yours.match(previewCounts)[0],/Test Classmate/);
+  assert.doesNotMatch(yours.match(previewCounts)[0],/A private duet|A private drum part/);
+
+  const prevol={action:'save',member:'2',household:'1',kid:'1',idea_kid1:'A shared performance'};
+  assert.equal((await call('/tnite/organizer',leadB,prevol)).status,404);
+  assert.equal((await call('/tnite/organizer',leadA,{...prevol,member:'4'})).status,404);
+  assert.equal((await call('/tnite/organizer',leadA,prevol)).status,303);
+  assert.equal(sqlite.prepare("SELECT actor FROM tnite_organizer_lineup WHERE member=2").get().actor,3);
+  assert.match(await body(await call('/tnite',leadA)),/A shared performance/);
+  assert.equal((await call('/tnite/organizer',leadB,{action:'remove',member:'2'})).status,404);
+  assert.equal((await call('/tnite/organizer/leaders',leadA,{action:'add',member:'2',section:'A',revision:'1'})).status,404);
+  const reassigned=JSON.parse(live);
+  reassigned.teams.A.lead='2';
+  sqlite.prepare("UPDATE tnite_state SET live=?,revision=revision+1 WHERE id=1").run(JSON.stringify(reassigned));
+  assert.equal((await call('/tnite/organizer',leadA,{action:'remove',member:'2'})).status,404);
+  assert.doesNotMatch(await body(await call('/tnite',leadA)),/A private duet|id="tn-organizer"/);
+  assert.equal((await call('/tnite/organizer',attendee,{action:'remove',member:'2'})).status,303);
+  assert.equal(sqlite.prepare('SELECT count(*) AS n FROM tnite_volunteers WHERE member=2').get().n,1);
+});
+
+test('designated leaders do not widen the restricted T-NITE pilot',async()=>{
+  const {sqlite,session,call,live}=setup();
+  sqlite.exec('INSERT INTO tnite_reviewers VALUES(1)');
+  sqlite.prepare('UPDATE tnite_state SET draft=?,live=NULL,revision=revision+1').run(live);
+  const leader=await session(3,'dad3');
+  for(const path of ['/tnite','/tnite/volunteers'])assert.equal((await call(path,leader)).status,404);
+  assert.equal((await call('/tnite/organizer',leader,{action:'save',member:'2',idea:'Not permitted'})).status,404);
 });
