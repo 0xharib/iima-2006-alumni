@@ -31,6 +31,7 @@ test('LSD home entry, hub, manuscripts, authors and archive honor existing visib
   assert.doesNotMatch(await body(await call('/')),/Read the journal|Here is the opening/);
   const home=await body(await call('/',user));
   assert.match(home,/href="\/lsd" class="lsd-action">Read the journal/);
+  assert.match(home,/The reunion issue[\s\S]*Literary Symposium Desk[\s\S]*Stories from campus, told twenty years later\./);
   assert.match(home,/lsd-ink-scroll[\s\S]*lsd-ink-quill/);
   const hub=await body(await call('/lsd',user));
   assert.match(hub,/Literary Symposium Desk/);
@@ -153,7 +154,7 @@ test('an original author edits an approved story without broadening issue access
   assert.equal(saved.status,303);
   const story=await body(await call('/lsd/solo',author));
   assert.match(story,/A new title/);
-  assert.match(story,/href="\/posts\/editorial-linked"[\s\S]*Christmas on campus/);
+  assert.match(story,/data-post="editorial-linked"[\s\S]*memory-quote">Christmas on campus/);
   const updatedForm=await body(await call('/lsd/solo/edit',author));
   assert.match(updatedForm,/Christmas on campus/);
   assert.match(updatedForm,/Remove/);
@@ -163,4 +164,34 @@ test('an original author edits an approved story without broadening issue access
   assert.equal((await call('/lsd/memory-search?story=solo&q=Christmas',admin)).status,404);
   assert.equal(sqlite.prepare("SELECT published FROM literary_articles WHERE slug='solo'").get().published,0);
   assert.equal((await call('/lsd/solo/edit',author,{revision:'',title:'Overwrite',body:'No'})).status,409);
+});
+
+test('linked story memories reuse the feed cards for albums, photos with text, and text posts',async()=>{
+  const {sqlite,call,session}=fixture();
+  const user=await session(1,'baab');
+  sqlite.exec(`
+    INSERT INTO literary_reviewers VALUES(1);
+    INSERT INTO literary_articles VALUES('card-layout',2,'A story','','Essay','["Body"]','["img1"]',1,0);
+    INSERT INTO literary_review_articles VALUES('card-layout');
+    INSERT INTO posts(id,author,body,created,hidden) VALUES
+      ('album',2,'From the archive',0,0),('single',2,'Photo and a caption',0,0),
+      ('writing',2,'A memory in words',0,0),('hidden',2,'Do not show this',0,1),
+      ('contact',2,'Another contact sheet',0,0);
+    INSERT INTO uploads VALUES
+      ('img1',2,'o1','image/jpeg','01','','album',0),('img2',2,'o2','image/jpeg','02','','album',0),
+      ('img3',2,'o3','image/jpeg','03','','album',0),('img4',2,'o4','image/jpeg','04','','album',0),
+      ('single-photo',2,'o5','image/jpeg','05','','single',0);
+    INSERT INTO memory_albums VALUES('album','Placecom','img1','["img1","img2","img3","img4"]'),
+      ('contact','Placecom Profile Pics','contact-cover','[]');
+    INSERT INTO literary_story_metadata(slug,cover,links,revision)
+      VALUES('card-layout',NULL,'["writing","album","single","hidden","contact"]','r1');
+  `);
+  const story=await body(await call('/lsd/card-layout',user));
+  assert.match(story,/Linked memories[\s\S]*memory-collage[\s\S]*data-post="writing"[\s\S]*data-post="album"[\s\S]*data-post="single"/);
+  assert.match(story,/href="\/posts\/album" aria-label="Open Placecom, 4 photos"/);
+  assert.match(story,/album-more"><strong>\+1/);
+  assert.match(story,/memory-caption">Photo and a caption/);
+  assert.match(story,/memory-quote">A memory in words/);
+  assert.match(story,/data-dialog-content/);
+  assert.doesNotMatch(story,/Related memories|Do not show this|Another contact sheet/);
 });

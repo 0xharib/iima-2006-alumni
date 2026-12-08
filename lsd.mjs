@@ -1,4 +1,6 @@
-import {escape as e} from './views.mjs';
+import {escape as e, memoryBatch, memoryDialog} from './views.mjs';
+
+const issueHeader=()=>`<div><p class="lsd-kicker">The reunion issue</p><h2>Literary Symposium Desk</h2><p class="lsd-masthead-note">Stories from campus, told twenty years later.</p></div>`;
 
 const url = slug => '/lsd/'+encodeURIComponent(slug);
 function author(row){
@@ -17,7 +19,7 @@ export function literaryTeaser(){
       <path class="lsd-ink-quill" d="M37 44c-1-8 2-18 10-25 5-4 11-6 18-6-1 6-3 13-8 18l-5 1 1 3-5 4c-4 3-8 4-11 5Z"/>
       <path class="lsd-ink-shaft" d="M31 51c7-11 16-20 28-32"/>
     </svg></span>
-    <div><p class="lsd-kicker">The campus literary desk</p><h2>Literary Symposium Desk</h2><p>Two decades later, the batch has a few things to put in writing.</p></div>
+    ${issueHeader()}
     <a href="/lsd" class="lsd-action">Read the journal <span aria-hidden="true">→</span></a>
   </section>`;
 }
@@ -53,8 +55,7 @@ export function literaryDesk(entries,{canReview=false}={}){
     <header class="lsd-masthead">
       <div class="lsd-masthead-rule"><span>IIM Ahmedabad · Class of ’06</span><span>December 2026</span></div>
       <div class="lsd-masthead-inner"><h1 aria-label="Literary Symposium Desk">LSD<span>.</span></h1>
-        <div><p class="lsd-kicker">The reunion issue</p><h2>Literary Symposium Desk</h2>
-        <p class="lsd-masthead-note">Stories from campus, told twenty years later.</p></div>
+        ${issueHeader()}
       </div>
     </header>
     <section class="lsd-contents" aria-labelledby="lsd-contents">
@@ -87,18 +88,12 @@ function linkedGallery(memories){
   if(!memories.length)return '';
   return `<section class="lsd-archive lsd-linked-memories" aria-labelledby="lsd-linked-title">
     <p class="lsd-kicker">Alongside this story</p><h2 id="lsd-linked-title">Linked memories</h2>
-    <div class="lsd-linked-grid">${memories.map(row=>{
-      const media=typeof row.cover==='string'?row.cover:row.cover?.id;
-      return `<a class="lsd-linked-card" href="/posts/${encodeURIComponent(row.post)}">
-        ${media?`<img src="${photoUrl(media,640)}" alt="${e(row.caption||row.cover?.caption||'')}" loading="lazy" decoding="async">`:''}
-        <span><span class="lsd-linked-type">From Memories</span><strong>${e(row.title||'Open memory')} <span aria-hidden="true">↗</span></strong></span>
-      </a>`;
-    }).join('')}</div>
+    ${memoryBatch(memories)}${memoryDialog()}
   </section>`;
 }
 export function literaryArticle(row,photos,next){
   const linked=Array.isArray(row.linkedMemories)?row.linkedMemories:[];
-  const linkedPosts=new Set(linked.map(memory=>memory.post));
+  const linkedPosts=new Set(linked.map(memory=>memory.id));
   const issueLink=row.inIssue===0?'<a href="/">← Home</a>':'<a href="/lsd">← Literary Symposium Desk</a>';
   const paragraphs=JSON.parse(row.body),minutes=Math.max(1,Math.ceil(paragraphs.join(' ').trim().split(/\s+/).length/220));
   return `<div class="lsd lsd-reading"><nav class="lsd-breadcrumb lsd-article-nav" aria-label="Story links">${issueLink}${row.canEdit?`<a class="lsd-edit-link" href="${url(row.slug)}/edit">Edit Story</a>`:''}</nav>

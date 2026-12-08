@@ -924,10 +924,15 @@ async function route(req, env, record, setViewer, ctx) {
       return literaryStoryEditor({req,post,article,canEdit:true,me,admin,db,one,all,sql,show,redirect,missing,invalid});
     }
     const [photos,linkedMemories,entries]=await Promise.all([
-      literaryPhotos(all,article),readMemoryLinks(all,article.linkIds),
+      literaryPhotos(all,article),article.linkIds.length?posts(
+        `p.id IN (SELECT value FROM json_each(?)) AND EXISTS(
+          SELECT 1 FROM (SELECT (SELECT title FROM memory_albums WHERE post=p.id) AS title) ma
+          WHERE ${literaryArchivePostAllowed('p','ma')})`,
+        [JSON.stringify(article.linkIds)],article.linkIds.length):[],
       summary.inIssue?all(`SELECT a.slug,a.title FROM literary_articles a WHERE ${literaryVisible} ORDER BY a.position,a.slug`,me):[]
     ]);
-    article.linkedMemories=linkedMemories;
+    const linksById=new Map(linkedMemories.map(row=>[row.id,row]));
+    article.linkedMemories=article.linkIds.map(id=>linksById.get(id)).filter(Boolean);
     const purpose=(req.headers.get('Sec-Purpose')||'')+' '+(req.headers.get('Purpose')||'');
     const automated=/bot|crawler|spider|preview|whatsapp|facebookexternalhit/i.test(req.headers.get('User-Agent')||'');
     if(!automated&&!/prefetch|prerender/i.test(purpose)){
