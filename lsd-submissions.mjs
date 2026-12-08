@@ -1,6 +1,114 @@
 import {escape as e, field} from './views.mjs';
+import {literaryArchivePostAllowed} from './lsd-media-policy.mjs';
 
 const contribute='/lsd/contribute', review='/lsd/review';
+const coverSearch='/lsd/cover-search', coverScript='/lsd/cover-picker-js';
+const coverJoin=`FROM active_uploads u JOIN posts p ON p.id=u.post LEFT JOIN memory_albums a ON a.post=p.id`;
+const coverAllowed=`u.type IN ('image/jpeg','image/png','image/webp')
+  AND ${literaryArchivePostAllowed('p','a')}
+  AND (a.post IS NULL OR EXISTS(SELECT 1 FROM json_each(a.photo_order) entry WHERE entry.value=u.id))`;
+const allowedCover=`SELECT u.id ${coverJoin} WHERE ${coverAllowed} AND u.id=?`;
+const coverTitle=`COALESCE(a.title,nullif(substr(trim(p.body),1,80),''),'Campus memories')`;
+const coverPageSize=16;
+const validCover=id=>/^[a-z0-9_-]{1,128}$/i.test(id);
+const noStore={'Cache-Control':'private, no-store'};
+async function searchCovers(all,url,me) {
+  const q=(url.searchParams.get('q')||'').trim().slice(0,80);
+  const tokens=q.toLowerCase().split(/\s+/).filter(Boolean).slice(0,4);
+  const page=Math.min(9,Math.max(0,Math.trunc(Number(url.searchParams.get('page'))||0)));
+  const rows=await all(`SELECT u.id,p.id AS post,${coverTitle} AS title,substr(u.caption,1,180) AS caption
+    ${coverJoin} LEFT JOIN topics tp ON tp.id=p.topic
+    WHERE ${access} AND ${coverAllowed}
+    AND NOT EXISTS(SELECT 1 FROM json_each(?) term WHERE instr(lower(
+      coalesce(a.title,'')||' '||coalesce(substr(p.body,1,1000),'')||' '||coalesce(u.caption,'')||' '||coalesce(tp.title,'')),term.value)=0)
+    ORDER BY CASE WHEN a.cover=u.id THEN 0 ELSE 1 END,p.created DESC,p.id,u.id
+    LIMIT ? OFFSET ?`,me,JSON.stringify(tokens),coverPageSize+1,page*coverPageSize);
+  return Response.json({photos:rows.slice(0,coverPageSize),hasMore:page<9&&rows.length>coverPageSize}, {headers:noStore});
+}
+function coverPicker(){
+  return `<fieldset class="lsd-cover-picker" data-lsd-cover hidden>
+    <legend>Cover image <span>(optional)</span></legend>
+    <p>Choose a photo already in the batch Memories archive.</p>
+    <input type="hidden" name="cover" value="">
+    <div class="lsd-cover-tools"><label>Find an album or photo<input type="search" maxlength="80" placeholder="e.g. T-Nite or Placecom" data-cover-query></label>
+      <button type="button" data-cover-search>Search</button></div>
+    <div class="lsd-cover-selected" data-cover-selected hidden><span data-cover-preview></span><button type="button" data-cover-clear>Remove cover</button></div>
+    <p role="status" data-cover-status></p>
+    <ul class="lsd-cover-results" data-cover-results aria-label="Matching archive photos"></ul>
+    <button type="button" data-cover-more hidden>More photos</button>
+  </fieldset><script src="${coverScript}" defer></script>`;
+}
+function photoMarkup(photo) {
+  return `<figure class="lsd-reviewed-cover"><img src="/media/post/${encodeURIComponent(photo.id)}?w=480" alt="${e(photo.caption||photo.title)}">
+    <figcaption>Suggested cover · ${e(photo.title)}</figcaption></figure>`;
+}
+const pickerSource=String.raw`(() => {
+  const root=document.querySelector('[data-lsd-cover]');
+  if(!root)return;
+  const get=s=>root.querySelector(s);
+  const query=get('[data-cover-query]'), results=get('[data-cover-results]'), more=get('[data-cover-more]');
+  const status=get('[data-cover-status]'), selected=get('[data-cover-selected]'), preview=get('[data-cover-preview]');
+  const field=get('input[name="cover"]');
+  const button=get('[data-cover-search]');
+  const create=(tag,label)=>{const el=document.createElement(tag);if(label)el.textContent=label;return el;};
+  const picture=photo=>{
+    const img=create('img');
+    img.src='/media/post/'+encodeURIComponent(photo.id)+'?w=256';
+    img.alt='';
+    img.loading='lazy';
+    return img;
+  };
+  let request=0,page=0,term='';
+  const select=photo=>{
+    field.value=photo.id;
+    preview.replaceChildren(picture(photo),create('strong',photo.title));
+    selected.hidden=false;
+    status.textContent='Cover selected: '+photo.title;
+  };
+  const search=async append=>{
+    const seq=++request;
+    if(!append){term=query.value.trim();page=0;results.replaceChildren();}
+    const offset=append?page+1:0;
+    status.textContent='Searching Memories…';
+    if(!append)more.hidden=true;
+    more.disabled=true;
+    try{
+      const res=await fetch('/lsd/cover-search?'+new URLSearchParams({q:term,page:String(offset)}),{cache:'no-store'});
+      if(!res.ok)throw new Error('search unavailable');
+      const data=await res.json();
+      if(seq!==request)return;
+      page=offset;
+      data.photos.forEach(photo=>{
+        const li=create('li'), choose=create('button');
+        choose.type='button';
+        choose.title=photo.caption||photo.title;
+        choose.setAttribute('aria-label','Use as cover: '+photo.title+(photo.caption?' — '+photo.caption:''));
+        choose.append(picture(photo),create('small',photo.caption||photo.title));
+        choose.addEventListener('click',()=>select(photo));
+        li.append(choose);results.append(li);
+      });
+      more.hidden=!data.hasMore;
+      if(more.hidden&&append)query.focus();
+      status.textContent=results.children.length?results.children.length+' photos shown. Choose one for the cover.':'No photos found. Try an album name or a shorter search.';
+    }catch{
+      if(seq!==request)return;
+      more.hidden=!append;
+      status.textContent='Couldn’t load photos. Try again, or send your piece without a cover.';
+    }finally{
+      if(seq===request)more.disabled=false;
+    }
+  };
+  field.value='';
+  root.hidden=false;
+  button.addEventListener('click',()=>search(false));
+  query.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();search(false);}});
+  more.addEventListener('click',()=>search(true));
+  get('[data-cover-clear]').addEventListener('click',()=>{
+    field.value='';preview.replaceChildren();selected.hidden=true;
+    query.focus();status.textContent='Cover removed.';
+  });
+})();`;
+
 const access=`EXISTS(SELECT 1 FROM literary_access WHERE id=1 AND
   (audience='members' OR (audience='reviewers' AND EXISTS(SELECT 1 FROM literary_reviewers WHERE member=?))))`;
 const reviewer='EXISTS(SELECT 1 FROM literary_reviewers WHERE member=?)';
@@ -38,14 +146,16 @@ function contributePage(entries,submitted) {
       <label>Title<input type="text" name="title" maxlength="140" required></label>
       <label>Short introduction (optional)<input type="text" name="deck" maxlength="240"></label>
       <label>Your piece<textarea name="body" rows="14" maxlength="30000" placeholder="Separate paragraphs with a blank line." required></textarea></label>
+      ${coverPicker()}
       <label class="lsd-consent"><input type="checkbox" name="consent" value="1" required> I wrote this piece myself, without AI. If accepted, it can appear in LSD under my name.</label>
       <button type="submit">Send to editors</button>
     </form>
     ${entries.length?`<h2>Your submissions</h2><ul class="lsd-submissions">${entries.map(s=>`<li><strong>${e(s.title)}</strong> <small>${e(status[s.state])}</small></li>`).join('')}</ul>`:''}`);
 }
-function reviewPage(entries,selected,reviewed) {
+function reviewPage(entries,selected,reviewed,cover=null) {
   const controls=selected?`<a href="${review}">← Back to queue</a><h2>${e(selected.title)}</h2>
     <p><strong>By ${e(selected.name)}</strong></p>${selected.deck?`<p>${e(selected.deck)}</p>`:''}
+    ${cover?photoMarkup(cover):''}
     ${JSON.parse(selected.body).map(p=>`<p>${e(p)}</p>`).join('')}
     <form class="lsd-form" method="post" action="${review}">${field('entry',selected.id)}
       <button name="action" value="approve" type="submit">Approve for private preview</button>
@@ -55,10 +165,15 @@ function reviewPage(entries,selected,reviewed) {
   return screen('For editors','Editorial queue','New pieces stay private until you approve them. Approval adds a piece to the private preview only.',`${reviewed?'<p role="status">Review saved.</p>':''}${controls}`);
 }
 export async function literaryActions({path,post,req,me,db,one,all,sql,show,redirect,missing,invalid,editor,accessible}) {
-  if(path!==contribute && path!==review)return undefined;
+  if(![contribute,review,coverSearch,coverScript].includes(path))return undefined;
   const reviewPath=path===review;
   if(!me||(reviewPath?!editor:!accessible))return missing();
   const url=new URL(req.url);
+  if(path===coverSearch || path===coverScript){
+    if(req.method!=='GET')return missing();
+    return path===coverSearch?searchCovers(all,url,me):
+      new Response(pickerSource,{headers:{...noStore,'Content-Type':'text/javascript; charset=utf-8'}});
+  }
   if(!post){
     if(!reviewPath){
       const entries=await all('SELECT title,state FROM literary_submissions WHERE author=? ORDER BY submitted DESC,id DESC LIMIT 24',me);
@@ -69,7 +184,10 @@ export async function literaryActions({path,post,req,me,db,one,all,sql,show,redi
       if(!validId(id))return missing();
       const selected=await one(`SELECT sub.id,sub.title,sub.deck,sub.body,r.name FROM literary_submissions sub
         JOIN roster r ON r.id=sub.author WHERE sub.id=? AND sub.state='pending' AND ${reviewer}`,id,me);
-      return selected?show('Editorial queue',reviewPage([],selected,false)):missing();
+      if(!selected)return missing();
+      const cover=await one(`SELECT u.id,u.caption,${coverTitle} AS title ${coverJoin}
+        JOIN literary_submission_covers c ON c.photo=u.id AND c.submission=? WHERE ${coverAllowed} AND ${reviewer}`,id,me);
+      return show('Editorial queue',reviewPage([],selected,false,cover));
     }
     const entries=await all(`SELECT sub.id,sub.title,r.name FROM literary_submissions sub JOIN roster r ON r.id=sub.author
       WHERE sub.state='pending' AND ${reviewer} ORDER BY sub.submitted,sub.id LIMIT 40`,me);
@@ -87,9 +205,21 @@ export async function literaryActions({path,post,req,me,db,one,all,sql,show,redi
     if(get('consent')!=='1')return invalid('Please confirm you wrote the piece yourself, without AI, and agree to share it.');
     const paragraphs=draft.split(/\n[^\S\n]*\n+/).map(s=>s.trim()).filter(Boolean);
     if(!paragraphs.length||paragraphs.length>200)return invalid('Use no more than 200 paragraphs.');
-    const saved=await one(`INSERT INTO literary_submissions(id,author,title,deck,body,submitted)
-      SELECT ?,?,?,?,?,? WHERE ${access} AND (SELECT COUNT(*) FROM literary_submissions WHERE author=? AND state='pending')<8
-      RETURNING id`,crypto.randomUUID(),me,title,deck,JSON.stringify(paragraphs),Date.now(),me,me);
+    const cover=get('cover');
+    if(cover&&!validCover(cover))return invalid('Choose a cover from Memories or leave it blank.');
+    const id=crypto.randomUUID(), insert=`INSERT INTO literary_submissions(id,author,title,deck,body,submitted)
+      SELECT ?,?,?,?,?,? WHERE ${access} AND (SELECT COUNT(*) FROM literary_submissions WHERE author=? AND state='pending')<8`;
+    const values=[id,me,title,deck,JSON.stringify(paragraphs),Date.now(),me,me];
+    if(cover){
+      const result=await db.batch([
+        sql(insert+` AND EXISTS(${allowedCover})`,...values,cover),
+        sql(`INSERT INTO literary_submission_covers(submission,photo) SELECT id,? FROM literary_submissions WHERE id=?`,cover,id)
+      ]);
+      if((result[1]?.meta?.changes ?? result[1]?.changes ?? 0)>0)return redirect(contribute+'?submitted=1');
+      if(!await one(allowedCover,cover))return invalid('That cover is no longer available. Choose another or send without a cover.');
+      return invalid('This piece wasn’t saved. The desk accepts up to eight pending pieces per writer.');
+    }
+    const saved=await one(insert+` RETURNING id`,...values);
     return saved?redirect(contribute+'?submitted=1'):invalid('This piece wasn’t saved. The desk accepts up to eight pending pieces per writer.');
   }
 
@@ -102,9 +232,12 @@ export async function literaryActions({path,post,req,me,db,one,all,sql,show,redi
   }
   const slug='writing-'+id;
   const approved=await db.batch([
-    sql(`INSERT INTO literary_articles(slug, author, title, deck, category, body, position, published)
-      SELECT ?, author, title, deck, 'Contributed writing', body, (SELECT COALESCE(MAX(position),0)+1 FROM literary_articles), 0
-      FROM literary_submissions WHERE id=? AND state='pending' AND ${reviewer}`,slug,id,me),
+    sql(`INSERT INTO literary_articles(slug, author, title, deck, category, body, photos, position, published)
+      SELECT ?, sub.author, sub.title, sub.deck, 'Contributed writing', sub.body,
+        COALESCE((SELECT json_array(u.id) ${coverJoin}
+          JOIN literary_submission_covers c ON c.photo=u.id AND c.submission=sub.id WHERE ${coverAllowed}), '[]'),
+        (SELECT COALESCE(MAX(position),0)+1 FROM literary_articles), 0
+      FROM literary_submissions sub WHERE sub.id=? AND sub.state='pending' AND ${reviewer}`,slug,id,me),
     sql(`INSERT INTO literary_review_articles(slug)
       SELECT a.slug FROM literary_articles a JOIN literary_submissions sub ON sub.id=?
       WHERE a.slug=? AND a.published=0 AND sub.state='pending' AND ${reviewer}`,id,slug,me),

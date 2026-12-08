@@ -11,19 +11,19 @@ test('LSD home entry, hub, manuscripts, authors and archive honor existing visib
   assert.doesNotMatch(await body(await call('/',user)),/Read the journal/);
   assert.equal((await call('/lsd',user)).status,404);
   const add=sqlite.prepare('INSERT INTO literary_articles VALUES(?,?,?,?,?,?,?,?,?)');
-  add.run('first',2,'Old Buildings & New Stories','Time on campus','Reunion essay',JSON.stringify(['Here is the opening.','Line one.\nLine two.','<script>not markup</script>']),JSON.stringify(['old-campus','hidden-photo','deleted-photo','bad-topic-photo']),1,0);
+  add.run('first',2,'Old Buildings & New Stories','Time on campus','Reunion essay',JSON.stringify(['Here is the opening.','Line one.\nLine two.','<script>not markup</script>']),JSON.stringify(['excluded-cover','old-campus','hidden-photo','deleted-photo','bad-topic-photo']),1,0);
   add.run('second',1,'Team stories','A memory','Campus life',JSON.stringify(['Text two.']),JSON.stringify([]),2,0);
   add.run('draft',2,'Unlisted issue','','Unpublished',JSON.stringify(['Private.']),JSON.stringify([]),3,0);
   sqlite.exec(`
     INSERT INTO literary_review_articles VALUES('first'),('second');
-    INSERT INTO posts(id,author,body,created,hidden) VALUES('p1',2,'Archive',0,0),('p2',2,'Hidden',0,1),('p3',2,'Deleted',0,0),('p4',2,'Topic',0,0);
+    INSERT INTO posts(id,author,body,created,hidden) VALUES('p1',2,'Archive',0,0),('p2',2,'Hidden',0,1),('p3',2,'Deleted',0,0),('p4',2,'Topic',0,0),('p5',2,'Placement headshots',0,0);
     INSERT INTO topics(id,title,kind,hidden) VALUES('hidden-topic','Hidden topic','Event',1);
     UPDATE posts SET topic='hidden-topic' WHERE id='p4';
     INSERT INTO uploads VALUES('old-campus',2,'old','image/jpeg','01','A campus photograph','p1',0),
       ('hidden-photo',2,'hide','image/jpeg','02','','p2',0),('deleted-photo',2,'removed','image/jpeg','03','','p3',0),
-      ('bad-topic-photo',2,'topic','image/jpeg','04','','p4',0);
+      ('bad-topic-photo',2,'topic','image/jpeg','04','','p4',0),('excluded-cover',2,'headshots','image/jpeg','05','','p5',0);
     INSERT INTO removed_album_photos VALUES('deleted-photo',0);
-    INSERT INTO memory_albums VALUES('p1','Campus Life','old-campus','["old-campus"]');
+    INSERT INTO memory_albums VALUES('p1','Campus Life','old-campus','["old-campus"]'),('p5','Placecom Profile Pics','excluded-cover','["excluded-cover"]');
   `);
   const guest=await call('/lsd/first');
   assert.equal(guest.status,303);
@@ -35,6 +35,8 @@ test('LSD home entry, hub, manuscripts, authors and archive honor existing visib
   const hub=await body(await call('/lsd',user));
   assert.match(hub,/Literary Symposium Desk/);
   assert.match(hub,/Old Buildings &amp; New Stories/);
+  assert.match(hub,/\/media\/post\/old-campus/);
+  assert.doesNotMatch(hub,/\/media\/post\/excluded-cover/);
   assert.match(hub,/href="\/people\/2"/);
   assert.doesNotMatch(hub,/Unlisted issue|Here is the opening/);
   assert.match(hub,/href="\/lsd\/contribute"/);
@@ -56,8 +58,9 @@ test('LSD home entry, hub, manuscripts, authors and archive honor existing visib
   assert.match(article,/Here is the opening[\s\S]*Line one\.\nLine two\./);
   assert.match(article,/&lt;script&gt;not markup&lt;\/script&gt;/);
   assert.match(article,/Related memories[\s\S]*\/media\/post\/old-campus[\s\S]*Campus Life/);
-  assert.doesNotMatch(article,/\/media\/post\/(hidden-photo|deleted-photo|bad-topic-photo)/);
+  assert.doesNotMatch(article,/\/media\/post\/(hidden-photo|deleted-photo|bad-topic-photo|excluded-cover)/);
   assert.match(article,/href="\/lsd\/second"/);
+  assert.match(await body(await call('/posts/p5',user)),/Placecom Profile Pics/);
   assert.match(await body(await call('/people/2',user)),/lsd-profile[\s\S]*href="\/lsd\/first"/);
   assert.equal((await call('/lsd/draft',user)).status,404);
   assert.equal((await call('/lsd/absent',user)).status,404);
@@ -68,6 +71,7 @@ test('LSD home entry, hub, manuscripts, authors and archive honor existing visib
     assert.equal((await call('/lsd/first',blocked)).status,404);
     assert.equal((await call('/lsd/contribute',blocked)).status,404);
     assert.equal((await call('/lsd/review',blocked)).status,404);
+    assert.equal((await call('/lsd/cover-search?q=Placecom',blocked)).status,404);
     assert.doesNotMatch(await body(await call('/people/2',blocked)),/href="\/lsd\/first"/);
   }
   assert.equal(tally(),1);

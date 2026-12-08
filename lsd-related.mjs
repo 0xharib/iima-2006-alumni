@@ -1,3 +1,5 @@
+import {literaryArchivePostAllowed} from './lsd-media-policy.mjs';
+
 // Match against the published Memories archive, never raw recognition results or private profile fields.
 const archiveTopics = [
   ['t nite','tnite','t night','talent nite','talent night'],
@@ -72,7 +74,7 @@ const query = `WITH clues AS (
       JOIN clues clue ON ${weightIn('t.title')}
       WHERE ma.post=p.id AND ma.kind='topic' AND t.hidden=0 AND t.redirect IS NULL) AS album_topic
   FROM posts p LEFT JOIN memory_albums a ON a.post=p.id LEFT JOIN topics pt ON pt.id=p.topic
-  WHERE p.hidden=0 AND (p.topic IS NULL OR pt.hidden=0)
+  WHERE ${literaryArchivePostAllowed('p','a')}
     AND NOT EXISTS(SELECT 1 FROM exclusions ex WHERE ex.post=p.id)
 ), scored AS MATERIALIZED (
   SELECT u.id,u.caption,u.post,m.title,u.digest,
