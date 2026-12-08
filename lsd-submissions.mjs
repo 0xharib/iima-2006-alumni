@@ -33,11 +33,12 @@ function contributePage(entries,submitted) {
   const status={pending:'In review',accepted:'Accepted',archived:'Closed'};
   return screen('The submissions desk','Contribute your writing','A campus memory, a reunion reflection, or a story you’ve never told the batch.',`
     ${submitted?'<p role="status"><strong>Piece sent to the editors.</strong> Nothing has been published.</p>':''}
+    <p class="lsd-writing-rule"><strong>One rule: no AI.</strong> Write it yourself, in your own voice.</p>
     <form class="lsd-form" method="post" action="${contribute}">
       <label>Title<input type="text" name="title" maxlength="140" required></label>
       <label>Short introduction (optional)<input type="text" name="deck" maxlength="240"></label>
       <label>Your piece<textarea name="body" rows="14" maxlength="30000" placeholder="Separate paragraphs with a blank line." required></textarea></label>
-      <label class="lsd-consent"><input type="checkbox" name="consent" value="1" required> This is my writing or I have permission to share it. If accepted, it can appear in the LSD journal under my name.</label>
+      <label class="lsd-consent"><input type="checkbox" name="consent" value="1" required> I wrote this piece myself, without AI. If accepted, it can appear in LSD under my name.</label>
       <button type="submit">Send to editors</button>
     </form>
     ${entries.length?`<h2>Your submissions</h2><ul class="lsd-submissions">${entries.map(s=>`<li><strong>${e(s.title)}</strong> <small>${e(status[s.state])}</small></li>`).join('')}</ul>`:''}`);
@@ -83,7 +84,7 @@ export async function literaryActions({path,post,req,me,db,one,all,sql,show,redi
     const title=get('title').trim(), deck=get('deck').trim();
     const draft=get('body').replace(/\r\n?/g,'\n').trim();
     if(!title||title.length>140||deck.length>240||!draft||draft.length>30000)return invalid('Enter a title and a piece within the stated limits.');
-    if(get('consent')!=='1')return invalid('Please confirm permission to share your piece.');
+    if(get('consent')!=='1')return invalid('Please confirm you wrote the piece yourself, without AI, and agree to share it.');
     const paragraphs=draft.split(/\n[^\S\n]*\n+/).map(s=>s.trim()).filter(Boolean);
     if(!paragraphs.length||paragraphs.length>200)return invalid('Use no more than 200 paragraphs.');
     const saved=await one(`INSERT INTO literary_submissions(id,author,title,deck,body,submitted)

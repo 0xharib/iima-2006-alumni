@@ -74,3 +74,28 @@ test('known terms handle punctuation and do not match inside generic words',()=>
   assert.equal(terms.get('placecom'),6);
   assert.equal(terms.get('d2'),5);
 });
+
+test('a relevant self-submitted and individually tagged photo beats relevant photos submitted by others',async()=>{
+  const {all,sqlite,put}=setup();
+  put('other-tagged','Placement committee',{tag:true,caption:'Placement day'});
+  put('own-tagged','Placecom',{tag:true});
+  put('own-curated','Dorm 10 group photo',{tag:true});
+  put('own-irrelevant','A recent portrait',{tag:true});
+  put('own-untagged','Placecom',{caption:'Placement day'});
+  sqlite.exec("UPDATE posts SET author=2 WHERE id LIKE 'own-%'");
+  // Shown submitting author is the post author, not the internal uploader account.
+  sqlite.exec("UPDATE uploads SET owner=2 WHERE id='other-tagged'");
+  const article={author:2,title:'Placecom',body:['What we remember from placements.'],photos:['own-curated']};
+  const result=await literaryPhotos(all,article);
+  assert.deepEqual(result.map(p=>p.id),['own-tagged','own-curated','other-tagged','own-untagged']);
+});
+
+test('excluding a Memories post is scoped to one article and overrides curated picks',async()=>{
+  const {all,put}=setup();
+  put('main','Placecom 2006',{tag:true});
+  put('other','Placement Day');
+  const story={author:2,title:'Placecom',body:[],photos:['main']};
+  const result=await literaryPhotos(all,{...story,excludedPosts:'["main"]'});
+  assert.deepEqual(result.map(p=>p.id),['other']);
+  assert.deepEqual((await literaryPhotos(all,story)).map(p=>p.id),['main','other']);
+});

@@ -10,21 +10,29 @@ function author(row){
 }
 export function literaryTeaser(){
   return `<section class="lsd-teaser" aria-label="Literary Symposium Desk">
-    <span class="lsd-teaser-mark" aria-hidden="true">LSD<span>’06</span></span>
+    <span class="lsd-teaser-mark" aria-hidden="true"><svg viewBox="0 0 72 72" focusable="false">
+      <path class="lsd-ink-scroll" d="M18 14h28a6 6 0 0 1 6 6v35a5 5 0 0 1-5 5H21a6 6 0 0 1-6-6V21"/>
+      <path class="lsd-ink-scroll" d="M18 14a7 7 0 0 0-7 7v4h14v-4a7 7 0 0 0-7-7Zm29 46a5 5 0 0 0 5-5v-5H37v4a6 6 0 0 1-6 6"/>
+      <path class="lsd-ink-lines" d="M23 32h15m-15 6h11m-11 6h7"/>
+      <path class="lsd-ink-quill" d="M37 44c-1-8 2-18 10-25 5-4 11-6 18-6-1 6-3 13-8 18l-5 1 1 3-5 4c-4 3-8 4-11 5Z"/>
+      <path class="lsd-ink-shaft" d="M31 51c7-11 16-20 28-32"/>
+    </svg></span>
     <div><p class="lsd-kicker">The campus literary desk</p><h2>Literary Symposium Desk</h2><p>Two decades later, the batch has a few things to put in writing.</p></div>
     <a href="/lsd" class="lsd-action">Read the journal <span aria-hidden="true">→</span></a>
   </section>`;
 }
 const photoUrl = (id,width=768) => '/media/post/'+encodeURIComponent(id)+'?w='+width;
 const folio = i => String(i+1).padStart(2,'0');
-const readers = count => {
+const readers = (count,cover=false) => {
   const n = Math.max(0,Number.isSafeInteger(count)?count:0);
-  return `<span class="lsd-reader-count" title="Unique signed-in classmates who opened this story">${n.toLocaleString('en-US')} unique ${n===1?'open':'opens'}</span>`;
+  const value=n.toLocaleString('en-US');
+  const label=cover?`Read by ${value} ${n===1?'Alum':'Alums'}`:`${value} ${n===1?'Reader':'Readers'}`;
+  return `<span class="${cover?'lsd-cover-readers':'lsd-reader-count'}" title="Distinct signed-in classmates who opened this story">${label}</span>`;
 };
 function coverImage(row,i,featured){
   const photo=row.cover;
-  if(!photo?.id)return `<div class="lsd-cover-fallback" aria-hidden="true"><span>${folio(i)}</span><i>·</i><span>06</span></div>`;
-  return `<figure class="lsd-cover-figure"><img src="${photoUrl(photo.id,featured?1200:640)}" alt="${e(photo.caption||'')}" loading="${featured?'eager':'lazy'}"${featured?' fetchpriority="high"':''}>${photo.title?`<figcaption>From the archive <span>·</span> ${e(photo.title)}</figcaption>`:''}</figure>`;
+  if(!photo?.id)return `<div class="lsd-cover-fallback"><span aria-hidden="true">${folio(i)}</span><i aria-hidden="true">·</i><span aria-hidden="true">06</span>${readers(row.readerCount,true)}</div>`;
+  return `<figure class="lsd-cover-figure"><img src="${photoUrl(photo.id,featured?1200:640)}" alt="${e(photo.caption||'')}" loading="${featured?'eager':'lazy'}"${featured?' fetchpriority="high"':''}>${readers(row.readerCount,true)}${photo.title?`<figcaption>From the archive <span>·</span> ${e(photo.title)}</figcaption>`:''}</figure>`;
 }
 function issueStory(row,i,featured=false){
   return `<article class="lsd-story ${featured?'lsd-story-featured':'lsd-story-brief'}">
