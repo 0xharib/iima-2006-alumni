@@ -5,15 +5,23 @@ export async function catalog(all) {
   const [people,photos]=await Promise.all([
     all(`SELECT r.id,r.name,s.section FROM roster r JOIN roster_sections s ON s.member=r.id LEFT JOIN members m ON m.id=r.id
       WHERE coalesce(m.suspended,0)=0 AND s.section IN ('A','B','C','D') AND lower(trim(r.name))<>'sachin kumar suman' ORDER BY r.name`),
-    all(`SELECT u.id,u.caption,p.id AS post,a.title,CASE WHEN a.cover=u.id THEN 1 ELSE 0 END AS cover FROM active_uploads u JOIN posts p ON p.id=u.post JOIN memory_albums a ON a.post=p.id LEFT JOIN topics t ON t.id=p.topic
-      WHERE p.id IN (?,?,?) AND p.hidden=0 AND (p.topic IS NULL OR t.hidden=0) AND u.type IN ('image/jpeg','image/webp','image/png') ORDER BY a.title,cover DESC,u.id`,...albums)
+    all(`SELECT u.id,u.caption,p.id AS post,coalesce(a.title,'T-NITE memory') AS title,
+        CASE WHEN a.cover=u.id THEN 1 ELSE 0 END AS cover
+      FROM active_uploads u JOIN posts p ON p.id=u.post LEFT JOIN memory_albums a ON a.post=p.id LEFT JOIN topics t ON t.id=p.topic
+      WHERE p.hidden=0 AND (p.topic IS NULL OR t.hidden=0) AND u.type IN ('image/jpeg','image/webp','image/png')
+        AND (p.id IN (?,?,?) OR
+          instr(replace(replace(lower(coalesce(a.title,'')),'-',''),' ',''),'tnite')>0 OR
+          (a.post IS NULL AND (instr(lower(p.body||' '||coalesce(t.title,'')||' '||coalesce(u.caption,'')),'t-nite')>0 OR
+            instr(lower(p.body||' '||coalesce(t.title,'')||' '||coalesce(u.caption,'')),'tnite')>0 OR
+            instr(lower(p.body||' '||coalesce(t.title,'')||' '||coalesce(u.caption,'')),'t nite')>0)))
+      ORDER BY CASE WHEN a.post IS NULL THEN 1 ELSE 0 END,a.title,cover DESC,u.created,u.id`,...albums)
   ]);
   return {people,photos};
 }
 export function settings(raw,photos) {
   const config=JSON.parse(raw);
   return {signup:false,showScore:false,rules:'',scoring:'',schedule:'',hero:photos.find(p=>p.post===albums[0])?.id||'',...config,
-    teams:Object.fromEntries(sections.map(section=>[section,{lead:'',cry:'',acts:'',photo:photos.find(p=>p.post===({B:albums[2],D:albums[1]})[section])?.id||'',second:'',...config.teams?.[section]}]))};
+    teams:Object.fromEntries(sections.map(section=>[section,{lead:'',colead:'',cry:'',acts:'',photo:photos.find(p=>p.post===({B:albums[2],D:albums[1]})[section])?.id||'',second:'',...config.teams?.[section]}]))};
 }
 export function warnings(c) {
   return [!c.schedule&&'Schedule pending',!c.rules&&'Rules pending',!c.showScore&&'Scoring hidden',
@@ -26,6 +34,7 @@ function validate(c,{people,photos},publish) {
   for(const section of sections){
     const t=c.teams[section];
     if(t.lead&&!people.some(p=>String(p.id)===t.lead && p.section===section))return 'Choose an eligible leader from Section '+section+'.';
+    if(t.colead&&(t.colead===t.lead||!people.some(p=>String(p.id)===t.colead&&p.section===section)))return 'Choose a different eligible co-lead from Section '+section+'.';
     if(publish&&(!t.lead||!t.cry))return 'Section '+section+' needs a leader and rallying cry before publication.';
   }
   if(c.showScore&&!c.scoring&&publish)return 'Add the scoring rules or hide scoring.';
@@ -38,10 +47,13 @@ const area=(key,label,value,max)=>`<label>${label}<textarea aria-label="${label}
 function select(key,label,rows,selected){
   return `<label>${label}<select name="${key}"><option value="">Choose later</option>${rows.map(([id,text])=>`<option value="${e(id)}" ${String(id)===selected?'selected':''}>${e(text)}</option>`).join('')}</select></label>`;
 }
-export function teaser(href='/tnite'){
-  return `<section class="tn-studio-teaser"><p class="class-label">20-year reunion</p><h2>T-NITE Wars Are Back</h2><p>Four sections are taking the stage in Jaipur.</p><a class="cta" href="${href}">Enter T-NITE Wars</a></section>`;
+export function teaser(href='/tnite',review=false){
+  return `<section class="tn-studio-teaser"><div><p class="tn-label">IIMA ’06 · Four sections. One stage.${review?' · Organizers only':''}</p>
+    <h2>T-NITE WARS <em>ARE BACK.</em></h2><p>A, B, C and D. Same rivalry, twenty years later. This time, bring the family.</p>
+    <a class="tn-tease-btn" href="${e(href)}">${review?'Enter the private preview':'Enter T-NITE Wars'} <span aria-hidden="true">↓</span></a></div>
+    <div class="tn-tease-flags" aria-hidden="true"><b>A</b><b>B</b><b>C</b><b>D</b></div></section>`;
 }
-export async function studio({req,u,one,all,me,show,redirect,renderDraft}){
+export async function studio({req,u,one,all,me,show,redirect,renderDraft,reviewOnly=false}){
   const state=await one('SELECT * FROM tnite_state WHERE id=1'), choices=await catalog(all),c=settings(state.draft,choices.photos);
   const version=field('revision',state.revision);
   const post=(action,body,label)=>form(base,field('action',action)+version+body,label);
@@ -55,12 +67,13 @@ export async function studio({req,u,one,all,me,show,redirect,renderDraft}){
     if(action==='save'){
       const tab=val('tab'), team=c.teams[tab];
       if(sections.includes(tab)){
-        for(const [k,n] of Object.entries({lead:12,cry:200,acts:1500,photo:100,second:100})){team[k]=val(k);if(team[k].length>n)return fail('A section field is too long.');}
+        for(const [k,n] of Object.entries({lead:12,colead:12,cry:200,acts:1500,photo:100,second:100})){team[k]=val(k);if(team[k].length>n)return fail('A section field is too long.');}
       }else if(tab==='Event'){
         for(const [k,n] of Object.entries({rules:3000,scoring:2000,schedule:200,hero:100})){c[k]=val(k);if(c[k].length>n)return fail('An event field is too long.');}
         c.signup=f.has('signup');c.showScore=f.has('showScore');
       }else return fail('Choose a section or Event.');
     }else if(['publish','restore','unpublish'].includes(action)){
+      if(reviewOnly&&action!=='unpublish')return fail('T-NITE is in private testing. Publication is locked.',403);
       target='live';
       if(action==='restore'){const saved=await one("SELECT content FROM tnite_history WHERE revision=? AND action IN ('publish','restore')",val('source'));if(!saved)return fail('Published version unavailable.');snapshot=settings(saved.content,choices.photos);}
       if(action==='unpublish')snapshot=null;
@@ -74,15 +87,15 @@ export async function studio({req,u,one,all,me,show,redirect,renderDraft}){
   if(u.pathname===preview){
     const attending=u.searchParams.get('audience')!=='nonattendee';
     const section=sections.includes(u.searchParams.get('section'))?u.searchParams.get('section'):'A',mobile=u.searchParams.get('width')==='mobile';
-    return show('Private draft preview',`<p><strong>Draft · editors only · read-only</strong> · Revision ${state.revision}</p><p><a href="${base}">Return to Studio</a></p><form method="get"><label>View as section <select name="section">${sections.map(s=>`<option ${s===section?'selected':''}>${s}</option>`).join('')}</select></label><label>Attendance <select name="audience"><option value="attendee">Confirmed attendee</option><option value="nonattendee" ${attending?'':'selected'}>Other classmate</option></select></label><label>Width <select name="width"><option>Desktop</option><option value="mobile" ${mobile?'selected':''}>Mobile</option></select></label><button>Apply preview</button></form><div class="tn-preview-shell ${mobile?'tn-mobile':''}" style="${mobile?'max-width:390px;':''}margin:auto"><h2>Homepage teaser</h2>${teaser('#t-nite-wars')}${await renderDraft(c,choices,section,attending)}</div>${post('publish','<label><input type="checkbox" name="reviewed" required> I reviewed this draft and want to publish it to signed-in classmates.</label>','Publish reviewed revision')}`);
+    return show('Private draft preview',`<p><strong>Draft · editors only · sign-up demo does not save</strong> · Revision ${state.revision}</p><p><a href="${base}">Return to Studio</a></p><form method="get"><label>View as section <select name="section">${sections.map(s=>`<option ${s===section?'selected':''}>${s}</option>`).join('')}</select></label><label>Attendance <select name="audience"><option value="attendee">Confirmed attendee</option><option value="nonattendee" ${attending?'':'selected'}>Other classmate</option></select></label><label>Width <select name="width"><option>Desktop</option><option value="mobile" ${mobile?'selected':''}>Mobile</option></select></label><button>Apply preview</button></form><div class="tn-preview-shell ${mobile?'tn-mobile':''}" style="${mobile?'max-width:390px;':''}margin:auto">${await renderDraft(c,choices,section,attending)}</div>${reviewOnly?'<p>Publication is locked during private testing.</p>':post('publish','<label><input type="checkbox" name="reviewed" required> I reviewed this draft and want to publish it to signed-in classmates.</label>','Publish reviewed revision')}`);
   }
   const photoOptions=choices.photos.map((p,i)=>[p.id,p.title+' · '+(p.caption||'Photo '+(i+1))]);
   let panel;
   if(sections.includes(active)){
     const t=c.teams[active];
-    panel=post('save',field('tab',active)+select('lead','Section leader',choices.people.filter(p=>p.section===active).map(p=>[p.id,p.name]),t.lead)+area('cry','Rallying cry',t.cry,200)+area('acts','Confirmed marquee acts (one per line)',t.acts,1500)+select('photo','Section photo',photoOptions,t.photo)+select('second','Additional photo',photoOptions,t.second),'Save section draft');
+    panel=post('save',field('tab',active)+select('lead','Section leader',choices.people.filter(p=>p.section===active).map(p=>[p.id,p.name]),t.lead)+select('colead','Co-lead (optional)',choices.people.filter(p=>p.section===active).map(p=>[p.id,p.name]),t.colead)+area('cry','Rallying cry',t.cry,200)+area('acts','Confirmed marquee acts (one per line)',t.acts,1500)+select('photo','Section photo',photoOptions,t.photo)+select('second','Additional photo',photoOptions,t.second),'Save section draft');
   }else if(active==='Event'){
-    panel=post('save',field('tab',active)+area('schedule','Schedule',c.schedule,200)+select('hero','Hero photograph',photoOptions,c.hero)+area('rules','Rules',c.rules,3000)+area('scoring','Scoring details',c.scoring,2000)+`<label><input type="checkbox" name="showScore" ${c.showScore?'checked':''}> Show scoring</label><label><input type="checkbox" name="signup" ${c.signup?'checked':''}> Accept attendee proposals once published</label>`,'Save event draft');
+    panel=post('save',field('tab',active)+area('schedule','Schedule',c.schedule,200)+select('hero','Hero photograph',photoOptions,c.hero)+area('rules','Rules',c.rules,3000)+area('scoring','Scoring details',c.scoring,2000)+`<label><input type="checkbox" name="showScore" ${c.showScore?'checked':''}> Show scoring</label><label><input type="checkbox" name="signup" ${c.signup?'checked':''}> Open volunteer sign-ups once published</label>`,'Save event draft');
   }else{
     const history=await all('SELECT h.revision,h.action,h.changed,r.name FROM tnite_history h JOIN roster r ON r.id=h.actor ORDER BY h.revision DESC');
     panel=`<h2>Draft readiness</h2><ul>${sections.map(s=>`<li><a href="?tab=${s}">Section ${s}</a> · ${c.teams[s].lead&&c.teams[s].cry?'Leader and message ready':'Needs leader or rallying cry'}</li>`).join('')}</ul><p>${warnings(c).map(e).join(' · ')}</p><a class="cta" href="${preview}">Review draft for publication</a>

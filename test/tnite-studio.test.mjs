@@ -60,7 +60,7 @@ test('Studio sign-in return, protected photo eligibility, and same-origin edits'
   sqlite.prepare('INSERT INTO uploads(id,owner,object_key,type,digest,caption,post,created) VALUES(?,1,?,?,?,?,?,1)').run('eligible','class.jpg','image/jpeg','digest','On stage',post);
   let saved=await call(path,cookie,{revision:'0',action:'save',tab:'Event',hero:'eligible'});
   assert.equal(saved.status,303);
-  assert.match(await body(await call('/tnite/preview',cookie)),/src="\/media\/post\/eligible\?w=480"/);
+  assert.match(await body(await call('/tnite/preview',cookie)),/src="\/media\/post\/eligible\?w=768"/);
   sqlite.prepare('UPDATE posts SET hidden=1 WHERE id=?').run(post);
   assert.doesNotMatch(await body(await call('/tnite/preview',cookie)),/src="\/media\/post\/eligible/);
   saved=await call(path,cookie,{revision:'1',action:'save',tab:'Event',hero:'eligible'});
