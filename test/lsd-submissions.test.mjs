@@ -18,7 +18,7 @@ function desk(){
   return {sqlite,send};
 }
 
-test('queue protects pending writing; only a named reviewer can approve, and only into preview',async()=>{
+test('queue protects pending writing and publishes to the current issue audience',async()=>{
   const {sqlite,send}=desk();
   assert.equal(await send('/lsd/bees-saal'),undefined);
   assert.equal((await send('/lsd/contribute',{accessible:false})).status,404);
@@ -48,7 +48,7 @@ test('queue protects pending writing; only a named reviewer can approve, and onl
   assert.equal(approved.status,303);
   const article=sqlite.prepare('SELECT * FROM literary_articles').get();
   assert.equal(article.author,2);
-  assert.equal(article.published,0);
+  assert.equal(article.published,1);
   assert.equal(sqlite.prepare('SELECT slug FROM literary_review_articles').get().slug,article.slug);
   assert.equal(sqlite.prepare('SELECT audience FROM literary_access').get().audience,'members');
   assert.equal(sqlite.prepare('SELECT state FROM literary_submissions').get().state,'accepted');
@@ -135,7 +135,7 @@ test('review stores valid chosen cover first and safely falls back when removed'
     assert.equal(result.status,303);
     const story=sqlite.prepare('SELECT photos,published FROM literary_articles WHERE title=?').get(id);
     assert.deepEqual(JSON.parse(story.photos),remove?[]:[id]);
-    assert.equal(story.published,0);
+    assert.equal(story.published,1);
   }
 });
 
@@ -161,7 +161,7 @@ test('contributed Memories stay pending, are validated, and are rechecked in app
   const {slug,links,cover}=sqlite.prepare('SELECT slug,links,cover FROM literary_story_metadata').get();
   assert.deepEqual(JSON.parse(links),['memory-last','memory-first']);
   assert.equal(cover,'cover-ok');
-  assert.equal(sqlite.prepare('SELECT published FROM literary_articles WHERE slug=?').get(slug).published,0);
+  assert.equal(sqlite.prepare('SELECT published FROM literary_articles WHERE slug=?').get(slug).published,1);
 });
 
 test('edit form can prefill a centrally validated cover and initialization leaves it selected',async()=>{
