@@ -35,11 +35,20 @@ test('LSD home entry, hub, manuscripts, authors and archive honor existing visib
   assert.match(hub,/Old Buildings &amp; New Stories/);
   assert.match(hub,/href="\/people\/2"/);
   assert.doesNotMatch(hub,/Unlisted issue|Here is the opening/);
+  assert.match(hub,/href="\/lsd\/contribute"/);
+  assert.match(hub,/href="\/lsd\/review"/);
+  const tally=()=>sqlite.prepare("SELECT count(*) AS n FROM literary_reads WHERE slug='first'").get().n;
+  assert.equal((await call('/lsd/first',user,null,{'Sec-Purpose':'prefetch'})).status,200);
+  assert.equal(tally(),0);
   const story=await call('/lsd/first',user);
+  assert.equal(tally(),1);
   assert.equal(story.status,200);
   assert.match(story.headers.get('cache-control'),/private, no-store/);
   const article=await body(story);
   assert.match(article,/rel="author" href="\/people\/2"/);
+  assert.match(article,/1 unique open\b/);
+  assert.match(await body(await call('/lsd/first',user)),/1 unique open\b/);
+  assert.equal(tally(),1);
   assert.match(article,/Here is the opening[\s\S]*Line one\.\nLine two\./);
   assert.match(article,/&lt;script&gt;not markup&lt;\/script&gt;/);
   assert.match(article,/Related memories[\s\S]*\/media\/post\/old-campus[\s\S]*Campus Life/);
@@ -53,14 +62,40 @@ test('LSD home entry, hub, manuscripts, authors and archive honor existing visib
     assert.doesNotMatch(await body(await call('/',blocked)),/Read the journal/);
     assert.equal((await call('/lsd',blocked)).status,404);
     assert.equal((await call('/lsd/first',blocked)).status,404);
+    assert.equal((await call('/lsd/contribute',blocked)).status,404);
+    assert.equal((await call('/lsd/review',blocked)).status,404);
     assert.doesNotMatch(await body(await call('/people/2',blocked)),/href="\/lsd\/first"/);
   }
+  assert.equal(tally(),1);
   sqlite.exec("INSERT INTO literary_reviewers VALUES(2)");
-  assert.match(await body(await call('/lsd/first',author)),/Here is the opening/);
+  assert.match(await body(await call('/lsd/first',author)),/2 unique opens/);
+  assert.equal(tally(),2);
   sqlite.exec("UPDATE literary_access SET audience='members' WHERE id=1");
   assert.equal((await call('/lsd/first',otherAdmin)).status,404);
   sqlite.exec("UPDATE literary_articles SET published=1 WHERE slug='first'");
   assert.match(await body(await call('/lsd/first',otherAdmin)),/Here is the opening/);
   assert.equal((await call('/lsd/draft',otherAdmin)).status,404);
 
+});
+
+test('submission through the site stays private until editor approval and then enters review only',async()=>{
+  const {sqlite,call,session}=fixture();
+  sqlite.exec("INSERT INTO literary_reviewers VALUES(1),(2)");
+  const [editor,writer]=await Promise.all([session(1,'caa1'),session(2,'caa2')]);
+  assert.match(await body(await call('/lsd/contribute',writer)),/Contribute your writing/);
+  const saved=await call('/lsd/contribute',writer,{
+    title:'The old courtyard',deck:'An afternoon on campus',body:'We walked slowly across campus.',consent:'1',author:'1'
+  });
+  assert.equal(saved.status,303);
+  const row=sqlite.prepare('SELECT id,author,state FROM literary_submissions').get();
+  assert.equal(row.author,2);
+  assert.equal(row.state,'pending');
+  assert.equal((await call('/lsd/writing-'+row.id,writer)).status,404);
+  assert.match(await body(await call('/lsd/review?entry='+row.id,editor)),/The old courtyard/);
+  assert.equal((await call('/lsd/review',editor,{entry:row.id,action:'approve'})).status,303);
+  const story=await body(await call('/lsd/writing-'+row.id,writer));
+  assert.match(story,/We walked slowly across campus/);
+  assert.match(story,/href="\/people\/2"/);
+  const article=sqlite.prepare('SELECT published FROM literary_articles').get();
+  assert.equal(article.published,0);
 });

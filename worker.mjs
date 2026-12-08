@@ -1,3 +1,5 @@
+import {literaryActions} from './lsd-submissions.mjs';
+import {literaryPhotos} from './lsd-related.mjs';
 import {literaryTeaser,literaryDesk,literaryArticle,literaryProfile} from './lsd.mjs';
 import {organizerSearchJS} from './tnite-search.mjs';
 import {studio,catalog,settings,teaser} from './tnite-studio.mjs';
@@ -860,21 +862,45 @@ async function route(req, env, record, setViewer, ctx) {
       AND EXISTS(SELECT 1 FROM literary_review_articles ra WHERE ra.slug=a.slug))))`;
   const literaryPath=path.match(/^\/lsd(?:\/([a-z0-9-]{1,90}))?$/);
   if(literaryPath){
-    if(post)return missing();
     const slug=literaryPath[1];
+    if(['contribute','review'].includes(slug)){
+      const access=await one(`SELECT s.audience, EXISTS(SELECT 1 FROM literary_reviewers WHERE member=?) AS editor
+        FROM literary_access s WHERE s.id=1`,me);
+      const accessible=!!access&&(access.audience==='members'||(access.audience==='reviewers'&&!!access.editor));
+      return await literaryActions({path,post,req,me,db,one,all,sql,show,redirect,missing,invalid,
+        editor:accessible&&!!access.editor,accessible}) ?? missing();
+    }
+    if(post)return missing();
     const base=`FROM literary_articles a JOIN roster r ON r.id=a.author ${seedJoin} WHERE ${literaryVisible}`;
-    const entries=await all(`SELECT a.slug,a.author,a.title,a.deck,a.category,r.name,r.nickname,${portrait} AS portrait ${base} ORDER BY a.position,a.slug`,+pilot,me);
-    if(!slug)return entries.length?renderPage('Literary Symposium Desk',literaryDesk(entries),member,{home:true,active:'/'}):missing();
+    const cover=`(SELECT json_object('id',u.id,'caption',u.caption,'post',p.id,'title',coalesce(ma.title,'Campus memories'))
+      FROM json_each(a.photos) j JOIN active_uploads u ON u.id=j.value JOIN posts p ON p.id=u.post
+      LEFT JOIN memory_albums ma ON ma.post=p.id WHERE ${postVisible}
+      AND u.type IN ('image/jpeg','image/png','image/webp') ORDER BY CAST(j.key AS INTEGER) LIMIT 1)`;
+    const entries=(await all(`SELECT a.slug,a.author,a.title,a.deck,a.category,r.name,r.nickname,${portrait} AS portrait,
+      (SELECT count(*) FROM literary_reads lr WHERE lr.slug=a.slug) AS readerCount, ${cover} AS cover_json
+      ${base} ORDER BY a.position,a.slug`,+pilot,me)).map(row=>({...row,cover:row.cover_json?JSON.parse(row.cover_json):null}));
+    if(!slug){
+      if(!entries.length)return missing();
+      const canReview=!!await one('SELECT 1 AS allowed FROM literary_reviewers WHERE member=?',me);
+      return renderPage('Literary Symposium Desk',literaryDesk(entries,{canReview}),member,{home:true,active:'/'});
+    }
     const summary=entries.find(a=>a.slug===slug);
     if(!summary)return missing();
     const copy=await one(`SELECT body,photos FROM literary_articles a WHERE a.slug=? AND ${literaryVisible}`,slug,me);
     if(!copy)return missing();
-    const photos=await all(`SELECT u.id,u.caption,p.id AS post,coalesce(a.title,'Campus memories') AS title
-      FROM json_each(?) j JOIN active_uploads u ON u.id=j.value JOIN posts p ON p.id=u.post
-      LEFT JOIN memory_albums a ON a.post=p.id WHERE ${postVisible}
-      AND u.type IN ('image/jpeg','image/png','image/webp') ORDER BY CAST(j.key AS INTEGER) LIMIT 12`,copy.photos);
+    const article={...summary,...copy};
+    const photos=await literaryPhotos(all,article);
+    if(!article.cover&&photos.length)article.cover=photos[0];
+    const purpose=(req.headers.get('Sec-Purpose')||'')+' '+(req.headers.get('Purpose')||'');
+    const automated=/bot|crawler|spider|preview|whatsapp|facebookexternalhit/i.test(req.headers.get('User-Agent')||'');
+    if(!automated&&!/prefetch|prerender/i.test(purpose)){
+      await run(`INSERT INTO literary_reads(slug,member,first_read)
+        SELECT a.slug,?,? FROM literary_articles a WHERE a.slug=? AND ${literaryVisible}
+        ON CONFLICT(slug,member) DO NOTHING`,me,now(),slug,me);
+      article.readerCount=(await one('SELECT count(*) AS readers FROM literary_reads WHERE slug=?',slug)).readers;
+    }
     const next=entries[(entries.indexOf(summary)+1)%entries.length];
-    return renderPage(summary.title,literaryArticle({...summary,...copy},photos,next!==summary?next:null),member,{home:true,active:'/'});
+    return renderPage(summary.title,literaryArticle(article,photos,next!==summary?next:null),member,{home:true,active:'/'});
   }
   if (path==='/') {
     const [{rows,next},meet,unlock,fresh,hasLiterary] = await Promise.all([feed(9),meetSummary(),whatsappCompletion(),freshProfiles(),one(`SELECT 1 AS ready FROM literary_articles a WHERE ${literaryVisible} LIMIT 1`,me)]);

@@ -1,7 +1,6 @@
 import {escape as e} from './views.mjs';
 
 const url = slug => '/lsd/'+encodeURIComponent(slug);
-const byline = row => row.name+(row.nickname?' · '+row.nickname:'');
 function author(row){
   const initials=row.name.trim().split(/\s+/).slice(0,2).map(x=>x[0]).join('');
   const avatar=row.portrait
@@ -16,22 +15,52 @@ export function literaryTeaser(){
     <a href="/lsd" class="lsd-action">Read the journal <span aria-hidden="true">→</span></a>
   </section>`;
 }
-export function literaryDesk(entries){
-  return `<div class="lsd"><nav class="lsd-breadcrumb" aria-label="Breadcrumb"><a href="/">← Home</a></nav>
-    <header class="lsd-masthead"><div class="lsd-masthead-rule"><span>IIM Ahmedabad</span><span>Class of 2006</span></div>
-      <p class="lsd-kicker">The reunion issue</p><h1>LSD<span>.</span></h1><h2>Literary Symposium Desk</h2>
-      <p>The campus writing club, back in print for the reunion. Our batchmates look back at the people, places and small things that stayed with them.</p>
-      <div class="lsd-masthead-rule lsd-bottom-rule"><span>From the batch</span><span>2006 · 2026</span></div>
+const photoUrl = (id,width=768) => '/media/post/'+encodeURIComponent(id)+'?w='+width;
+const folio = i => String(i+1).padStart(2,'0');
+const readers = count => {
+  const n = Math.max(0,Number.isSafeInteger(count)?count:0);
+  return `<span class="lsd-reader-count" title="Unique signed-in classmates who opened this story">${n.toLocaleString('en-US')} unique ${n===1?'open':'opens'}</span>`;
+};
+function coverImage(row,i,featured){
+  const photo=row.cover;
+  if(!photo?.id)return `<div class="lsd-cover-fallback" aria-hidden="true"><span>${folio(i)}</span><i>·</i><span>06</span></div>`;
+  return `<figure class="lsd-cover-figure"><img src="${photoUrl(photo.id,featured?1200:640)}" alt="${e(photo.caption||'')}" loading="${featured?'eager':'lazy'}"${featured?' fetchpriority="high"':''}>${photo.title?`<figcaption>From the archive <span>·</span> ${e(photo.title)}</figcaption>`:''}</figure>`;
+}
+function issueStory(row,i,featured=false){
+  return `<article class="lsd-story ${featured?'lsd-story-featured':'lsd-story-brief'}">
+    ${coverImage(row,i,featured)}
+    <div class="lsd-story-copy">
+      <p class="lsd-kicker"><span>${featured?'Cover story':folio(i)}</span> <b aria-hidden="true">/</b> ${e(row.category)}</p>
+      <h3><a href="${url(row.slug)}">${e(row.title)}</a></h3>
+      ${row.deck?`<p class="lsd-standfirst">${e(row.deck)}</p>`:''}
+      ${author(row)}
+      <a class="lsd-read" href="${url(row.slug)}" aria-label="Read ${e(row.title)}">Read the story <span aria-hidden="true">↗</span></a>
+    </div>
+  </article>`;
+}
+export function literaryDesk(entries,{canReview=false}={}){
+  const [cover,...stories]=entries;
+  return `<div class="lsd lsd-issue">
+    <nav class="lsd-breadcrumb lsd-issue-nav" aria-label="Journal links"><a href="/">← Home</a><a href="#lsd-contribute">Contribute your writing</a></nav>
+    <header class="lsd-masthead">
+      <div class="lsd-masthead-rule"><span>IIM Ahmedabad · Class of ’06</span><span>December 2026</span></div>
+      <div class="lsd-masthead-inner"><h1 aria-label="Literary Symposium Desk">LSD<span>.</span></h1>
+        <div><p class="lsd-kicker">The reunion issue</p><h2>Literary Symposium Desk</h2>
+        <p class="lsd-masthead-note">Stories from campus, told twenty years later.</p></div>
+      </div>
     </header>
-    <section class="lsd-contents" aria-labelledby="lsd-contents"><h2 id="lsd-contents">In this issue</h2>
-      <div class="lsd-grid">${entries.map((row,i)=>`<article class="lsd-card">
-        <div class="lsd-kicker"><span>${String(i+1).padStart(2,'0')}</span><span>${e(row.category)}</span></div>
-        <h3><a href="${url(row.slug)}">${e(row.title)}</a></h3><p>${e(row.deck)}</p>${author(row)}
-        <a class="lsd-read" href="${url(row.slug)}" aria-label="Read ${e(row.title)}">Read the piece <span aria-hidden="true">→</span></a>
-      </article>`).join('')}</div>
+    <section class="lsd-contents" aria-labelledby="lsd-contents">
+      <div class="lsd-section-hd"><h2 id="lsd-contents">In this issue</h2><span>2006 — 2026</span></div>
+      ${cover?issueStory(cover,0,true):'<p>No stories are in this issue yet.</p>'}
+      ${stories.length?`<div class="lsd-feature-list">${stories.map((row,i)=>issueStory(row,i+1)).join('')}</div>`:''}
+    </section>
+    <section class="lsd-contribute" id="lsd-contribute" aria-labelledby="lsd-contribute-title">
+      <div><p class="lsd-kicker">Letters to the desk</p><h2 id="lsd-contribute-title">Contribute your writing</h2>
+      <p>A dorm-room story, a campus ritual, or something you only understood years later. We’d love to read it.</p></div>
+      <div class="lsd-contribute-actions"><a class="lsd-submit-link" href="/lsd/contribute">Send us a piece <span aria-hidden="true">↗</span></a>
+      ${canReview?'<a class="lsd-review-link" href="/lsd/review">Editorial queue</a>':''}</div>
     </section></div>`;
 }
-const photoUrl = id => '/media/post/'+encodeURIComponent(id)+'?w=768';
 function gallery(photos){
   const groups=new Map();
   for(const p of photos) {
@@ -49,8 +78,8 @@ export function literaryArticle(row,photos,next){
   const paragraphs=JSON.parse(row.body),minutes=Math.max(1,Math.ceil(paragraphs.join(' ').trim().split(/\s+/).length/220));
   return `<div class="lsd lsd-reading"><nav class="lsd-breadcrumb" aria-label="Breadcrumb"><a href="/lsd">← Literary Symposium Desk</a></nav>
     <article class="lsd-article">
-      <header class="lsd-article-head"><p class="lsd-kicker">${e(row.category)} <span>·</span> ${minutes} min read</p>
-      <h1>${e(row.title)}</h1><p class="lsd-deck">${e(row.deck)}</p>${author(row)}</header>
+      <header class="lsd-article-head"><p class="lsd-kicker">${e(row.category)} <span aria-hidden="true">/</span> The reunion issue</p>
+      <h1>${e(row.title)}</h1>${row.deck?`<p class="lsd-deck">${e(row.deck)}</p>`:''}<div class="lsd-article-meta">${author(row)}<div class="lsd-story-stats"><span>${minutes} min read</span>${readers(row.readerCount)}</div></div></header>
       <div class="lsd-prose">${paragraphs.map(p=>`<p>${e(p)}</p>`).join('')}<div class="lsd-end" aria-hidden="true">✦</div></div>
     </article>
     ${gallery(photos)}
