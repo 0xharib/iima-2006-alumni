@@ -20,7 +20,7 @@ export async function catalog(all) {
 }
 export function settings(raw,photos) {
   const config=JSON.parse(raw);
-  return {signup:false,homeBanner:true,showScore:false,rules:'',scoring:'',schedule:'',hero:photos.find(p=>p.post===albums[0])?.id||'',...config,
+  return {signup:false,homeBanner:true,listed:true,showScore:false,rules:'',scoring:'',schedule:'',hero:photos.find(p=>p.post===albums[0])?.id||'',...config,
     teams:Object.fromEntries(sections.map(section=>[section,{lead:'',colead:'',cry:'',banter:'',acts:'',photo:photos.find(p=>p.post===({B:albums[2],D:albums[1]})[section])?.id||'',second:'',...config.teams?.[section]}]))};
 }
 export function warnings(c) {
@@ -72,7 +72,7 @@ export async function studio({req,u,one,all,me,show,redirect,renderDraft,reviewO
         if(existing.slice(0,2).some(id=>id && id!==team.lead && id!==team.colead) && team.banter===existing[2])team.banter='';
       }else if(tab==='Event'){
         for(const [k,n] of Object.entries({rules:3000,scoring:2000,schedule:200,hero:100})){c[k]=val(k);if(c[k].length>n)return fail('An event field is too long.');}
-        c.signup=f.has('signup');c.showScore=f.has('showScore');c.homeBanner=f.has('homeBanner');
+        c.signup=f.has('signup');c.showScore=f.has('showScore');c.homeBanner=f.has('homeBanner');c.listed=f.has('listed');
       }else return fail('Choose a section or Event.');
     }else if(['publish','restore','unpublish'].includes(action)){
       if(reviewOnly&&action!=='unpublish')return fail('T-NITE is in private testing. Publication is locked.',403);
@@ -97,7 +97,7 @@ export async function studio({req,u,one,all,me,show,redirect,renderDraft,reviewO
     const t=c.teams[active];
     panel=post('save',field('tab',active)+select('lead','Section leader',choices.people.filter(p=>p.section===active).map(p=>[p.id,p.name]),t.lead)+select('colead','Co-lead (optional)',choices.people.filter(p=>p.section===active).map(p=>[p.id,p.name]),t.colead)+area('cry','Rallying cry',t.cry,200)+area('banter','Leader banter',t.banter,300)+area('acts','Confirmed marquee acts (one per line)',t.acts,1500)+select('photo','Section photo',photoOptions,t.photo)+select('second','Additional photo',photoOptions,t.second),'Save section draft');
   }else if(active==='Event'){
-    panel=post('save',field('tab',active)+area('schedule','Schedule',c.schedule,200)+select('hero','Hero photograph',photoOptions,c.hero)+area('rules','Rules',c.rules,3000)+area('scoring','Scoring details',c.scoring,2000)+`<label><input type="checkbox" name="showScore" ${c.showScore?'checked':''}> Show scoring</label><label><input type="checkbox" name="signup" ${c.signup?'checked':''}> Open volunteer sign-ups once published</label><label><input type="checkbox" name="homeBanner" ${c.homeBanner?'checked':''}> Show the T-NITE banner on the homepage once published</label>`,'Save event draft');
+    panel=post('save',field('tab',active)+area('schedule','Schedule',c.schedule,200)+select('hero','Hero photograph',photoOptions,c.hero)+area('rules','Rules',c.rules,3000)+area('scoring','Scoring details',c.scoring,2000)+`<label><input type="checkbox" name="showScore" ${c.showScore?'checked':''}> Show scoring</label><label><input type="checkbox" name="signup" ${c.signup?'checked':''}> Open volunteer sign-ups once published</label><label><input type="checkbox" name="homeBanner" ${c.homeBanner?'checked':''}> Show the T-NITE banner on the homepage once published</label><label><input type="checkbox" name="listed" ${c.listed?'checked':''}> List T-NITE in site menus and on the Reunion page</label>`,'Save event draft');
   }else{
     const history=await all('SELECT h.revision,h.action,h.changed,r.name FROM tnite_history h JOIN roster r ON r.id=h.actor ORDER BY h.revision DESC');
     panel=`<h2>Draft readiness</h2><ul>${sections.map(s=>`<li><a href="?tab=${s}">Section ${s}</a> · ${c.teams[s].lead?(c.teams[s].cry?'Leader and message ready':'Leader ready; rallying cry optional'):'Needs a leader'}</li>`).join('')}</ul><p>${warnings(c).map(e).join(' · ')}</p><a class="cta" href="${preview}">Review draft for publication</a>

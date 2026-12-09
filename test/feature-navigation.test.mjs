@@ -90,3 +90,29 @@ test('published features appear independently and follow changes to state',async
   sqlite.exec("UPDATE tnite_state SET live=NULL,action='save',revision=2,actor=1");
   links(await body(await call('/',classmate)));
 });
+
+test('link-only T-NITE accepts attendee and outside signups without listing the feature',async()=>{
+  const {sqlite,call,session,env}=fixture();
+  env.ACCESS_MODE='batch';
+  const supporter=await session(1,'a111'),attendee=await session(2,'a222');
+  sqlite.exec(`INSERT INTO roster_sections(member,section) VALUES(1,'D'),(2,'A');
+    INSERT INTO reunion_tracker(member,status,spouse,children) VALUES(2,'attending',1,1);`);
+  sqlite.prepare("UPDATE tnite_state SET live=?,action='publish',revision=1,actor=1,changed=0")
+    .run(JSON.stringify(settings('{"homeBanner":false,"listed":false,"signup":true}',[])));
+  for(const cookie of [supporter,attendee]){
+    for(const route of ['/','/reunion','/people']){
+      const html=await body(await call(route,cookie));
+      links(html);
+      assert.doesNotMatch(html,/href="\/tnite(?:[#"/?])|Enter T-NITE Wars/);
+    }
+    const html=await body(await call('/tnite',cookie));
+    links(html);
+  }
+  assert.equal((await call('/tnite/volunteer',attendee,{action:'save',self:'1',spouse:'1',kid:'0'})).status,303);
+  assert.equal((await call('/tnite/support',supporter,{support:'add'})).status,303);
+  assert.match(await body(await call('/tnite?volunteer=saved',attendee)),/on the board for Section A/);
+  assert.match(await body(await call('/tnite?support=saved',supporter)),/has your moral support/);
+  assert.equal(sqlite.prepare('SELECT count(*) AS n FROM tnite_volunteers').get().n,1);
+  assert.equal(sqlite.prepare('SELECT count(*) AS n FROM tnite_outside_support').get().n,1);
+  assert.equal((await call('/tnite/volunteers',attendee)).status,404);
+});

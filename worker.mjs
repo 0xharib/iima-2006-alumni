@@ -212,7 +212,7 @@ async function route(req, env, record, setViewer, ctx) {
     loadTniteState()
   ]).then(([literary,state])=>{
     const live=publishedTnite(state);
-    return {lsd:!!literary,tnite:!!(live||state?.can_review),
+    return {lsd:!!literary,tnite:!!(state?.can_review||(live&&live.listed!==false)),
       tniteHome:!!(state?.can_review||(live&&live.homeBanner!==false)),
       fundraising:fundraisingAccess(member.id)};
   });
@@ -1154,7 +1154,8 @@ async function route(req, env, record, setViewer, ctx) {
     if (!reunion) return show('Classmates',directory);
     const tracker = await one("SELECT * FROM reunion_tracker WHERE member=? AND status='attending'",me);
     const saved = await one('SELECT details FROM reunion_logistics WHERE member=?',me);
-    return renderPage('December reunion',page.reunion(member,tracker,saved && parse(saved.details),directory,u.searchParams.get('saved')==='1',tnEnabled&&(await editor()||!!await leadSection()),tnEnabled,!!live?.signup),member,{home:true});
+    const tniteListed=tnEnabled&&live.listed!==false;
+    return renderPage('December reunion',page.reunion(member,tracker,saved && parse(saved.details),directory,u.searchParams.get('saved')==='1',tniteListed&&(await editor()||!!await leadSection()),tniteListed,!!live?.signup),member,{home:true});
   }
   const person = path.match(/^\/people\/(\d+)$/);
   if (person) {
