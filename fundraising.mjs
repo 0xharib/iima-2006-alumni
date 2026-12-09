@@ -1,3 +1,4 @@
+import {fundraisingPhotos} from './fundraising-photos.mjs';
 // Pilot permissions are independent of general site admin roles. No public mode or payment route.
 const reviewers = new Set([44,240,251]);
 const committee = new Set([240,251]);
@@ -31,8 +32,8 @@ function pledgeForm(c, own, notice){
     ${hidden('cause',c.id)}${hidden('revision',own?.revision)}
     <label>Amount in ₹ <input name="amount" type="number" inputmode="numeric" min="1" step="1" max="100000000" placeholder="e.g. 5000" value="${own?.amount??''}" required></label>
     ${c.id==='iima'? `<label>IIMA preference (optional)<select name="preference">${options.map(([value,label])=>`<option value="${value}"${own?.preference===value?' selected':''}>${label}</option>`).join('')}</select></label>`:''}
-    <fieldset class="giving-choice"><legend>Recognition</legend><label><input type="radio" name="recognition" value="anonymous"${credit?'':' checked'}> Keep my pledge anonymous to classmates</label>
-    <label><input type="radio" name="recognition" value="credit"${credit?' checked':''}> I’m happy to be credited by name</label></fieldset>
+    <fieldset class="giving-choice"><legend>Recognition</legend><div class="giving-choice-options"><label><input type="radio" name="recognition" value="anonymous"${credit?'':' checked'}> Keep my pledge anonymous to classmates</label>
+    <label><input type="radio" name="recognition" value="credit"${credit?' checked':''}> I’m happy to be credited by name</label></div></fieldset>
     <p class="giving-privacy">Both options count toward the group total. Tahseen and Sujay can see your name and amount to follow up. Individual amounts aren’t displayed to classmates.</p>
     <button name="action" value="save">${own?'Update pledge':'Save pledge'}</button>
     </form>
@@ -44,7 +45,7 @@ export function fundraisingPage({totals,own,admin,notice,noticeCause}){
   return `<div class="giving-page"><header class="giving-hero"><p class="giving-label">Section Dhoom · IIMA Class of 2006</p><h1>Giving back together.</h1><p>Twenty years later, let’s do something lasting as a batch. Whether or not you’re joining the reunion, you can pledge to either cause or both.</p><p class="giving-next">Choose a cause below. Pledge what feels right. The committee will share payment details separately.</p></header>
   <section class="giving-progress" aria-label="Batch pledge progress"><div class="giving-progress-head"><h2>Where we stand</h2><p>Batch-wide targets · Pledged, not collected</p></div><div class="giving-meters">${causes.map(c=>meter(c,totals[c.id])).join('')}</div></section>
   ${causes.map((c,i)=>`<section class="giving-cause" id="${c.id}" aria-labelledby="giving-${c.id}">
-    <div class="giving-image giving-image-${c.id}">${i===0?'<img src="/campus/arches.webp" alt="Brick arches on the IIM Ahmedabad campus">':'<img src="https://sharanyaearth.org/wp-content/uploads/2024/05/animal-sanctuary.jpg" alt="Dogs gathered around a caretaker at Sharanya’s animal sanctuary" loading="lazy" referrerpolicy="no-referrer">'}<span>${i===0?'01 / Alma mater':'02 / Animal welfare'}</span></div>
+    <div class="giving-image giving-image-${c.id}">${i===0?'<img src="/campus/arches.webp" alt="Brick arches on the IIM Ahmedabad campus">':'<img src="/fundraising/photos/animal-sanctuary-v1.webp" alt="Dogs gathered around a caretaker at Sharanya’s animal sanctuary" loading="lazy">'}<span>${i===0?'01 / Alma mater':'02 / Animal welfare'}</span></div>
     ${i===1?'<p class="giving-image-credit">Photo: Sharanya Earth Foundation</p>':''}
     <div class="giving-cause-grid"><div class="giving-story"><p class="giving-label">${c.name}</p><h2 id="giving-${c.id}">${c.title}</h2><p>${c.description}</p>
     ${i===0?`<dl class="giving-options">
@@ -55,7 +56,7 @@ export function fundraisingPage({totals,own,admin,notice,noticeCause}){
     `<p>The sanctuary gives injured, disabled and elderly animals a place to recover or receive long-term care. Sharanya also works to restore native biodiversity and maintain a seed bank.</p>
     <p class="giving-aside"><strong>What our pledge would support:</strong> a proposed animal prosthetics lab to help animals that have lost limbs regain mobility. The committee estimates ₹20–25 lakh for setup and the first several months of operation.</p>
     <figure class="giving-story-photo">
-      <img src="https://sharanyaearth.org/wp-content/uploads/2024/05/jimmy-joy.jpg" loading="lazy" referrerpolicy="no-referrer" alt="Jimmy Joy moving along a path in a wheeled mobility cart">
+      <img src="/fundraising/photos/jimmy-joy-v1.webp" loading="lazy" alt="Jimmy Joy moving along a path in a wheeled mobility cart">
       <figcaption><strong>Meet Jimmy Joy.</strong> When his hind legs could no longer support him, the team made him a small cart so he could run again. <a class="giving-source" href="https://sharanyaearth.org/jimmy-joy/">Read his story</a>. <small>Photo: Sharanya Earth Foundation</small></figcaption>
     </figure>
     <a class="giving-source" href="https://sharanyaearth.org/about/">Explore Sharanya’s work</a>`}
@@ -75,6 +76,13 @@ export async function fundraisingRoute({req,u,member,one,all,show,redirect,missi
   const me=member.id, path=u.pathname, post=req.method==='POST';
   if(!fundraisingAccess(me))return missing();
   const admin=fundraisingAdmin(me);
+  if(path.startsWith('/fundraising/photos/')){
+    const file=path.slice('/fundraising/photos/'.length);
+    if(post||!Object.hasOwn(fundraisingPhotos,file))return missing();
+    return new Response(Uint8Array.from(atob(fundraisingPhotos[file]),c=>c.charCodeAt(0)),{
+      headers:{'Content-Type':'image/webp','Cache-Control':'private, no-store'}
+    });
+  }
   if(path==='/fundraising'&&!post){
     const [totals,own]=await Promise.all([
       all('SELECT cause,sum(amount) AS total,count(DISTINCT member) AS donors FROM fundraising_pledges GROUP BY cause'),
@@ -156,7 +164,9 @@ export const fundraisingCSS=`
 .giving-pledge{align-self:start;background:var(--tint);border:1px solid var(--line);border-radius:12px;padding:clamp(.8rem,3vw,1.35rem);min-width:0}
 .giving-pledge h3{margin:0 0 .2rem;font:700 1.35rem/1.2 var(--serif)}.giving-pledge p{margin:.2rem 0 .65rem}
 .giving-pledge form>label{display:block;margin:.5rem 0;font-weight:650}.giving-pledge form>label :is(input,select){display:block;width:100%;max-width:100%;box-sizing:border-box;background:var(--paper);color:var(--ink)}
-.giving-choice{min-width:0;border:0;box-shadow:none;margin:.65rem 0 0;padding:0}.giving-choice legend{padding:0;font-weight:650}
+.giving-choice{min-width:0;border:0;background:transparent;box-shadow:none;margin:.65rem 0 0;padding:0}
+.giving-choice legend{padding:0;margin:0 0 .45rem;font-weight:650}
+.giving-choice-options{background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:.38rem .65rem}
 .giving-choice label{display:flex;align-items:flex-start;gap:.55rem;margin:.28rem 0;padding:.22rem 0;font-weight:500;letter-spacing:0;text-transform:none;font-size:.95rem}
 .giving-choice input[type=radio]{width:1.05rem;height:1.05rem;flex:0 0 1.05rem;accent-color:var(--brick);padding:0;margin:.24rem 0 0}
 .giving-pledge .giving-privacy{font-size:.84rem;color:var(--muted);margin:.48rem 0 .7rem}

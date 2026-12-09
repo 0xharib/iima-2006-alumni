@@ -87,12 +87,13 @@ test('invalid or cross-origin pledges cannot enter production data',async()=>{
 test('the IIMA choices are Scholarship and Research; unique donor counts include anonymous pledges per cause',async()=>{
   const {call,owner,sujay,tahseen,sqlite}=await setup();
   const first=await call('/fundraising',owner);
-  assert.match(first.headers.get('Content-Security-Policy'),/img-src [^;]*https:\/\/sharanyaearth\.org/);
+  assert.doesNotMatch(first.headers.get('Content-Security-Policy'),/sharanyaearth\.org/);
   const html=await body(first);
   assert.match(html,/<option value="research">Research<\/option>/);
   assert.doesNotMatch(html,/Seminar hall|Classroom infrastructure|before asking anyone to pay/);
   assert.equal((html.match(/0 donors/g)||[]).length,2);
-  assert.match(html,/sharanyaearth\.org\/wp-content\/uploads\/.+animal-sanctuary\.jpg/);
+  assert.match(html,/src="\/fundraising\/photos\/animal-sanctuary-v1\.webp"/);
+  assert.match(html,/<legend>Recognition<\/legend><div class="giving-choice-options">/);
   assert.match(html,/sharanyaearth\.org\/jimmy-joy\//);
   assert.doesNotMatch((await call('/',owner)).headers.get('Content-Security-Policy'),/sharanyaearth\.org/);
   assert.match(location(await call('/fundraising/pledge',owner,values({preference:'research'}))),/result=saved/);
@@ -114,4 +115,24 @@ test('research migration preserves legacy preferences, amount, recognition and f
   assert.deepEqual(sqlite.prepare('SELECT * FROM fundraising_pledges').get(),before);
   sqlite.exec("UPDATE fundraising_pledges SET preference='research'");
   assert.equal(sqlite.prepare('SELECT preference FROM fundraising_pledges').get().preference,'research');
+});
+
+test('both same-origin Sharanya photos decode as WebP and inherit the fundraising access gate',async()=>{
+  const {call,owner,sujay,ordinary,otherAdmin}=await setup();
+  for(const file of ['animal-sanctuary-v1.webp','jimmy-joy-v1.webp']){
+    const path='/fundraising/photos/'+file;
+    assert.equal((await call(path)).status,303);
+    assert.equal((await call(path,ordinary)).status,404);
+    assert.equal((await call(path,otherAdmin)).status,404);
+    assert.equal((await call(path,sujay)).status,200);
+    const r=await call(path,owner);
+    assert.equal(r.status,200);
+    assert.equal(r.headers.get('Content-Type'),'image/webp');
+    assert.equal(r.headers.get('Cache-Control'),'private, no-store');
+    const bytes=Buffer.from(await r.arrayBuffer());
+    assert.equal(bytes.subarray(0,4).toString(),'RIFF');
+    assert.equal(bytes.subarray(8,12).toString(),'WEBP');
+    assert.ok(bytes.length>1000);
+  }
+  assert.equal((await call('/fundraising/photos/unknown-v1.webp',owner)).status,404);
 });
