@@ -32,7 +32,7 @@ function pledgeForm(c, own, notice){
     <label>Amount in ₹ <input name="amount" type="number" inputmode="numeric" min="1" step="1" max="100000000" placeholder="e.g. 5000" value="${own?.amount??''}" required></label>
     <fieldset class="giving-choice"><legend>Recognition</legend><div class="giving-choice-options"><label><input type="radio" name="recognition" value="anonymous"${credit?'':' checked'}> Keep my pledge anonymous to classmates</label>
     <label><input type="radio" name="recognition" value="credit"${credit?' checked':''}> I’m happy to be credited by name</label></div></fieldset>
-    <p class="giving-privacy">The fundraising admins (Arun, Tahseen and Sujay) can see and download your name and amount to follow up.</p>
+    <p class="giving-privacy">Fundraising admins can see your name and pledge amount. Sujay and Tahseen will use these details to follow up.</p>
     <button name="action" value="save">${own?'Update pledge':'Save pledge'}</button>
     </form>
     ${own?`<details class="giving-withdraw"><summary>Withdraw pledge</summary><form action="/fundraising/pledge" method="post">${hidden('cause',c.id)}${hidden('revision',own.revision)}<button name="action" value="withdraw">Confirm withdrawal</button></form></details>`:''}
@@ -47,14 +47,14 @@ export function fundraisingPage({totals,own,admin,notice,noticeCause,adminRows=[
     ${i===1?'<p class="giving-image-credit">Photo: Sharanya Earth Foundation</p>':''}
     <div class="giving-cause-grid"><div class="giving-story"><p class="giving-label">${c.name}</p><h2 id="giving-${c.id}">${c.title}</h2><p>${c.description}</p>
     ${i===0?`<p class="giving-aside"><strong>How other batches have given back.</strong> The PGP ’74 batch launched a drive to mark 50 years of its association with IIMA. The Endowment Fund helps batches pool individual gifts into one contribution at reunions and other milestones.</p>
-    <p><a class="giving-source" href="https://endowment.iima.ac.in/role-of-endowment/">About the Endowment Fund</a> · <a class="giving-source" href="https://endowment.iima.ac.in/donation-drives/">See other batch campaigns</a></p>`:
+    <p><a class="giving-source" target="_blank" rel="noopener noreferrer" href="https://endowment.iima.ac.in/role-of-endowment/">About the Endowment Fund</a> · <a class="giving-source" target="_blank" rel="noopener noreferrer" href="https://endowment.iima.ac.in/donation-drives/">See other batch campaigns</a></p>`:
     `<p>The sanctuary gives injured, disabled and elderly animals a place to recover or receive long-term care. Sharanya also works to restore native biodiversity and maintain a seed bank.</p>
     <p class="giving-aside"><strong>What our pledge would support:</strong> a proposed animal prosthetics lab to help animals that have lost limbs regain mobility. The committee estimates ₹20–25 lakh for setup and the first several months of operation.</p>
     <figure class="giving-story-photo">
       <img src="/fundraising/photos/jimmy-joy-v1.webp" loading="lazy" alt="Jimmy Joy moving along a path in a wheeled mobility cart">
-      <figcaption><strong>Meet Jimmy Joy.</strong> When his hind legs could no longer support him, the team made him a small cart so he could run again. <a class="giving-source" href="https://sharanyaearth.org/jimmy-joy/">Read his story</a>. <small>Photo: Sharanya Earth Foundation</small></figcaption>
+      <figcaption><strong>Meet Jimmy Joy.</strong> When his hind legs could no longer support him, the team made him a small cart so he could run again. <a class="giving-source" target="_blank" rel="noopener noreferrer" href="https://sharanyaearth.org/jimmy-joy/">Read his story</a>. <small>Photo: Sharanya Earth Foundation</small></figcaption>
     </figure>
-    <a class="giving-source" href="https://sharanyaearth.org/about/">Explore Sharanya’s work</a>`}
+    <a class="giving-source" target="_blank" rel="noopener noreferrer" href="https://sharanyaearth.org/about/">Explore Sharanya’s work</a>`}
     </div>${pledgeForm(c,own[c.id],noticeCause===c.id&&Object.hasOwn(alerts,notice)?alerts[notice]:null)}</div></section>`).join('')}
     ${admin?fundraisingAdminPanel(adminRows,adminNotice,true):''}</div>`;
 }
@@ -63,7 +63,7 @@ export function fundraisingAdminPage(rows,notice){
 }
 function fundraisingAdminPanel(rows,notice,inline){
   return `<section class="giving-committee" id="fundraising-admin" aria-labelledby="fundraising-admin-title">
-  <div class="giving-admin-head"><div><h2 id="fundraising-admin-title">Fundraising admin</h2><p>Only Arun, Tahseen and Sujay can see or download these pledge details.</p></div>
+  <div class="giving-admin-head"><div><h2 id="fundraising-admin-title">Fundraising admin</h2><p>Sujay and Tahseen coordinate pledge follow-up.</p></div>
   <a class="cta giving-export" href="/fundraising/admin/pledges.xlsx">Download Excel</a></div>
   ${notice==='saved'?'<p class="giving-notice" role="status">Follow-up status updated.</p>':notice==='stale'?'<p class="giving-notice" role="status">That pledge changed. Review the list and try again.</p>':''}
   ${causes.map(c=>{const entries=rows.filter(row=>row.cause===c.id);return `<section class="giving-admin" aria-label="${c.name} pledges"><h2>${c.name}</h2><p>${entries.length} ${entries.length===1?'pledge':'pledges'} · ${rupees(entries.reduce((sum,row)=>sum+row.amount,0))} pledged</p>
@@ -182,6 +182,7 @@ export const fundraisingCSS=`
 .giving-choice-options{background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:.38rem .65rem}
 .giving-choice label{display:flex;align-items:flex-start;gap:.55rem;margin:.28rem 0;padding:.22rem 0;font-weight:500;letter-spacing:0;text-transform:none;font-size:.95rem}
 .giving-choice input[type=radio]{width:1.05rem;height:1.05rem;flex:0 0 1.05rem;accent-color:var(--brick);padding:0;margin:.24rem 0 0}
+.giving-pledge form:has(input[name=recognition][value=credit]:checked) .giving-privacy{display:none}
 .giving-pledge .giving-privacy{font-size:.84rem;color:var(--muted);margin:.48rem 0 .7rem}
 .giving-pledge button,.giving-admin button{margin:0;background:var(--brick);color:var(--on-brick);border:0;min-height:42px}.giving-pledge button:hover,.giving-admin button:hover{background:var(--brick-deep)}
 .giving-withdraw{margin-top:.5rem}.giving-withdraw summary{cursor:pointer;font-size:.87rem;color:var(--muted);padding:.26rem 0}

@@ -33,6 +33,8 @@ test('fundraising page and all mutations are limited to the three named members;
     assert.match(page,/<h3>Make a pledge for IIM Ahmedabad<\/h3>/);
     assert.match(page,/<h3>Make a pledge for Sharanya Earth Foundation<\/h3>/);
     assert.match(page,/pledged · ₹1 crore target/);
+    assert.match(page,/Sujay and Tahseen will use these details to follow up/);
+    assert.doesNotMatch(page,/Arun, Tahseen and Sujay/);
     assert.match(page,/₹1 crore target/);assert.match(page,/₹25 lakh target/);
     assert.match(await body(await call('/',cookie)),/class="giving-teaser" href="\/fundraising"/);
   }
@@ -96,6 +98,9 @@ test('header shows pledge progress by cause; IIMA explains the Endowment Fund wi
   assert.match(html,/<header class="giving-hero">(?:(?!<\/header>)[\s\S])*class="giving-meters"(?:(?!<\/header>)[\s\S])*₹1 crore target(?:(?!<\/header>)[\s\S])*₹25 lakh target/);
   assert.match(html,/collective commitment of ₹100 crore/);
   assert.match(html,/The PGP ’74 batch/);
+  const sources=[...html.matchAll(/<a class="giving-source"[^>]*>/g)].map(m=>m[0]);
+  assert.equal(sources.length,4);
+  assert.ok(sources.every(link=>link.includes('target="_blank"')&&link.includes('rel="noopener noreferrer"')));
   assert.doesNotMatch(html,/>Scholarship<|>Research<|areas-of-support-scholarships-and-awards|areas-of-support-research-chairs/);
   assert.doesNotMatch(html,/name="preference"|IIMA preference|Individual amounts aren’t displayed/);
   assert.doesNotMatch(html,/Seminar hall|Classroom infrastructure|before asking anyone to pay/);
