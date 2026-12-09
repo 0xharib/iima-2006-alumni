@@ -6,21 +6,21 @@ export const fundraisingAdmin = id => committee.has(id);
 
 const causes = [
   {id:'iima',name:'IIM Ahmedabad',title:'Give back to the place that shaped us',target:10_000_000,
-    description:'IIMA alumni have long helped open doors for the next generation. Through the IIMA Endowment Fund, giving can support scholarships and campus priorities. Our batch is exploring three ways to contribute.'},
+    description:'Give through the IIMA Endowment Fund to help talented students access an IIMA education, or support research that advances management practice and public policy.'},
   {id:'sharanya',name:'Sharanya Earth Foundation',title:'Help rescued animals get moving again',target:2_500_000,
-    description:'Founded by our batchmate Rohit Shankar, Sharanya provides long-term care for animals that cannot safely return to the streets. The batch is exploring a prosthetics lab to help animals that have lost limbs regain mobility.'}
+    description:'Co-founded by our batchmate Rohit Shankar, Sharanya rescues and rehabilitates animals in and around Puducherry and neighbouring Tamil Nadu. Its seven-acre sanctuary is being developed as a home for animals that cannot safely return to the streets.'}
 ];
-const options=[['','No preference yet'],['scholarship','Need- and merit-based scholarship'],['seminar-hall','Seminar hall'],['classroom','Classroom infrastructure']];
+const options=[['','No preference yet'],['scholarship','Need- and merit-based scholarship'],['research','Research']];
+const preferenceLabel=value=>options.find(([id])=>id===value)?.[1]??({'seminar-hall':'Seminar hall (previous option)',classroom:'Classroom infrastructure (previous option)'})[value]??'';
 const rupees=value=>'₹'+new Intl.NumberFormat('en-IN').format(value);
 const targetLabel=id=>id==='iima'?'₹1 crore':'₹25 lakh';
 const e=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 const hidden=(name,value)=>`<input type="hidden" name="${name}" value="${e(value)}">`;
 
-const paw=`<svg viewBox="0 0 230 150" aria-hidden="true"><path d="M23 99a91 91 0 0 1 182-1M39 99a75 75 0 0 1 150 0M55 99a59 59 0 0 1 118 0M20 111h189M37 123h155M53 135h123" fill="none" stroke="currentColor" stroke-width="1.5" opacity=".37"/><path d="M114 115c-10 0-15 8-24 4-13-6-8-19-1-26 6-5 14-19 25-19 12 0 20 14 25 19 7 7 12 20-1 26-9 4-14-4-24-4Z" fill="currentColor"/><ellipse cx="77" cy="70" rx="8" ry="11" transform="rotate(-28 77 70)" fill="currentColor"/><ellipse cx="98" cy="52" rx="9" ry="12" transform="rotate(-12 98 52)" fill="currentColor"/><ellipse cx="131" cy="52" rx="9" ry="12" transform="rotate(12 131 52)" fill="currentColor"/><ellipse cx="152" cy="70" rx="8" ry="11" transform="rotate(28 152 70)" fill="currentColor"/></svg>`;
 export const fundraisingTeaser=()=>`<a class="giving-teaser" href="/fundraising"><span class="giving-mark" aria-hidden="true"><svg width="23" height="23" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21 3.6 12.6A5.45 5.45 0 0 1 11.3 5l.7.7.7-.7a5.45 5.45 0 0 1 7.7 7.6Z"/></svg></span><div><p class="giving-label">Section Dhoom · Batch-wide initiative</p><h2>Giving back together</h2><p>Two causes. One batch. See where your pledge can make a difference.</p></div><span class="giving-teaser-cta">Explore the causes <span aria-hidden="true">&rsaquo;</span></span></a>`;
-function meter(c,total){
+function meter(c,{total=0,donors=0}={}){
   const fraction=Math.min(100,Math.floor(total*100/c.target));
-  return `<a class="giving-meter" href="#${c.id}"><span class="giving-meter-name">${c.name}</span><span class="giving-amount"><strong>${rupees(total)}</strong> <small>of ${targetLabel(c.id)} target</small></span><progress aria-label="${c.name} pledge progress" value="${fraction}" max="100"></progress><span class="giving-meter-caption">${fraction}% of goal pledged</span></a>`;
+  return `<a class="giving-meter" href="#${c.id}"><span class="giving-meter-name">${c.name}</span><span class="giving-amount"><strong>${rupees(total)}</strong> <small>of ${targetLabel(c.id)} target</small></span><progress aria-label="${c.name} pledge progress" value="${fraction}" max="100"></progress><span class="giving-meter-caption">${fraction}% of goal pledged</span><span class="giving-donors">${donors} ${donors===1?'donor':'donors'}</span></a>`;
 }
 function pledgeForm(c, own, notice){
   const credit=own?.recognition==='credit';
@@ -42,15 +42,23 @@ function pledgeForm(c, own, notice){
 export function fundraisingPage({totals,own,admin,notice,noticeCause}){
   const alerts={saved:'Pledge saved. The committee will follow up separately with payment details.',withdrawn:'Your pledge was withdrawn.',stale:'This pledge changed since you opened the page. Review the current details below and try again.',invalid:'Enter a positive whole-rupee amount and choose a recognition option.'};
   return `<div class="giving-page"><header class="giving-hero"><p class="giving-label">Section Dhoom · IIMA Class of 2006</p><h1>Giving back together.</h1><p>Twenty years later, let’s do something lasting as a batch. Whether or not you’re joining the reunion, you can pledge to either cause or both.</p><p class="giving-next">Choose a cause below. Pledge what feels right. The committee will share payment details separately.</p></header>
-  <section class="giving-progress" aria-label="Batch pledge progress"><div class="giving-progress-head"><h2>Where we stand</h2><p>Batch-wide targets · Pledged, not collected</p></div><div class="giving-meters">${causes.map(c=>meter(c,totals[c.id]??0)).join('')}</div></section>
+  <section class="giving-progress" aria-label="Batch pledge progress"><div class="giving-progress-head"><h2>Where we stand</h2><p>Batch-wide targets · Pledged, not collected</p></div><div class="giving-meters">${causes.map(c=>meter(c,totals[c.id])).join('')}</div></section>
   ${causes.map((c,i)=>`<section class="giving-cause" id="${c.id}" aria-labelledby="giving-${c.id}">
-    <div class="giving-image giving-image-${c.id}">${i===0?'<img src="/campus/arches.webp" alt="Brick arches on the IIM Ahmedabad campus">':paw}<span>${i===0?'01 / Alma mater':'02 / Animal welfare'}</span></div>
+    <div class="giving-image giving-image-${c.id}">${i===0?'<img src="/campus/arches.webp" alt="Brick arches on the IIM Ahmedabad campus">':'<img src="https://sharanyaearth.org/wp-content/uploads/2024/05/animal-sanctuary.jpg" alt="Dogs gathered around a caretaker at Sharanya’s animal sanctuary" loading="lazy" referrerpolicy="no-referrer">'}<span>${i===0?'01 / Alma mater':'02 / Animal welfare'}</span></div>
+    ${i===1?'<p class="giving-image-credit">Photo: Sharanya Earth Foundation</p>':''}
     <div class="giving-cause-grid"><div class="giving-story"><p class="giving-label">${c.name}</p><h2 id="giving-${c.id}">${c.title}</h2><p>${c.description}</p>
-    ${i===0?`<dl class="giving-options"><div><dt>Need- and merit-based scholarship</dt><dd>Indicative corpus: ₹1–2 crore</dd></div><div><dt>Seminar hall</dt><dd>Indicative project size: about ₹3 crore</dd></div><div><dt>Classroom infrastructure</dt><dd>Indicative project size: above ₹3 crore</dd></div></dl>
-    <p class="giving-aside">The batch’s initial pledge target is ₹1 crore. The committee will confirm the final IIMA project before asking anyone to pay.</p>
+    ${i===0?`<dl class="giving-options">
+      <div><dt><a class="giving-source" href="https://endowment.iima.ac.in/areas-of-support-scholarships-and-awards/">Scholarship</a></dt><dd>Support need- and merit-based aid so financial barriers don’t stand between deserving students and IIMA. Indicative corpus: ₹1–2 crore.</dd></div>
+      <div><dt><a class="giving-source" href="https://endowment.iima.ac.in/areas-of-support-research-chairs/">Research</a></dt><dd>Help faculty and scholars pursue research through initiatives such as research chairs and centres of excellence.</dd></div>
+    </dl>
     <a class="giving-source" href="https://endowment.iima.ac.in/">About the IIMA Endowment Fund</a>`:
-    `<p class="giving-aside"><strong>Proposed animal prosthetics lab.</strong> The committee estimates ₹20–25 lakh to set up the lab and cover its first several months of operations. Our pledge target is ₹25 lakh.</p>
-    <a class="giving-source" href="https://barkindia.org/wp-content/uploads/2026/10/Bark-India-Annual-Report-2025-26.pdf#page=34">Read about Sharanya’s long-term care work in Bark India’s annual report</a>`}
+    `<p>The sanctuary gives injured, disabled and elderly animals a place to recover or receive long-term care. Sharanya also works to restore native biodiversity and maintain a seed bank.</p>
+    <p class="giving-aside"><strong>What our pledge would support:</strong> a proposed animal prosthetics lab to help animals that have lost limbs regain mobility. The committee estimates ₹20–25 lakh for setup and the first several months of operation.</p>
+    <figure class="giving-story-photo">
+      <img src="https://sharanyaearth.org/wp-content/uploads/2024/05/jimmy-joy.jpg" loading="lazy" referrerpolicy="no-referrer" alt="Jimmy Joy moving along a path in a wheeled mobility cart">
+      <figcaption><strong>Meet Jimmy Joy.</strong> When his hind legs could no longer support him, the team made him a small cart so he could run again. <a class="giving-source" href="https://sharanyaearth.org/jimmy-joy/">Read his story</a>. <small>Photo: Sharanya Earth Foundation</small></figcaption>
+    </figure>
+    <a class="giving-source" href="https://sharanyaearth.org/about/">Explore Sharanya’s work</a>`}
     </div>${pledgeForm(c,own[c.id],noticeCause===c.id&&Object.hasOwn(alerts,notice)?alerts[notice]:null)}</div></section>`).join('')}
     ${admin?'<aside class="giving-committee"><a class="cta" href="/fundraising/admin">Fundraising admin</a><p>View pledges and track follow-up.</p></aside>':''}</div>`;
 }
@@ -59,7 +67,7 @@ export function fundraisingAdminPage(rows,notice){
   ${notice==='saved'?'<p class="giving-notice" role="status">Follow-up status updated.</p>':notice==='stale'?'<p class="giving-notice" role="status">That pledge changed. Review the list and try again.</p>':''}
   ${causes.map(c=>{const entries=rows.filter(row=>row.cause===c.id);return `<section class="giving-admin" aria-label="${c.name} pledges"><h2>${c.name}</h2><p>${entries.length} ${entries.length===1?'pledge':'pledges'} · ${rupees(entries.reduce((sum,row)=>sum+row.amount,0))} pledged</p>
   ${entries.length?`<ul>${entries.map(row=>`<li><div><strong><a href="/people/${row.member}">${e(row.name)}</a></strong><span>${e(row.email||'No email on file')}</span></div>
-    <div><strong>${rupees(row.amount)}</strong><span>${row.recognition==='credit'?'May be credited':'Anonymous to classmates'}${row.preference?' · '+e(options.find(([id])=>id===row.preference)?.[1]):''}</span></div>
+    <div><strong>${rupees(row.amount)}</strong><span>${row.recognition==='credit'?'May be credited':'Anonymous to classmates'}${row.preference?' · '+e(preferenceLabel(row.preference)):''}</span></div>
     <div><span>${row.contacted_at?'Contacted':'Needs follow-up'}</span><form method="post" action="/fundraising/admin">${hidden('cause',c.id)}${hidden('member',row.member)}${hidden('revision',row.revision)}
     <button name="action" value="${row.contacted_at?'reopen':'contacted'}">${row.contacted_at?'Reopen follow-up':'Mark contacted'}</button></form></div></li>`).join('')}</ul>`:'<p>No pledges yet.</p>'}</section>`;}).join('')}</div>`;
 }
@@ -69,10 +77,10 @@ export async function fundraisingRoute({req,u,member,one,all,show,redirect,missi
   const admin=fundraisingAdmin(me);
   if(path==='/fundraising'&&!post){
     const [totals,own]=await Promise.all([
-      all('SELECT cause,sum(amount) AS total FROM fundraising_pledges GROUP BY cause'),
+      all('SELECT cause,sum(amount) AS total,count(DISTINCT member) AS donors FROM fundraising_pledges GROUP BY cause'),
       all('SELECT cause,amount,recognition,preference,revision FROM fundraising_pledges WHERE member=?',me)
     ]);
-    return show('Giving back together',fundraisingPage({totals:Object.fromEntries(totals.map(row=>[row.cause,row.total])),
+    return show('Giving back together',fundraisingPage({totals:Object.fromEntries(totals.map(row=>[row.cause,row])),
       own:Object.fromEntries(own.map(row=>[row.cause,row])),admin,notice:u.searchParams.get('result'),noticeCause:u.searchParams.get('cause')}));
   }
   if(path!=='/fundraising/pledge'&&path!=='/fundraising/admin')return missing();
@@ -133,8 +141,12 @@ export const fundraisingCSS=`
 .giving-meter progress::-webkit-progress-bar{background:var(--tint)}.giving-meter progress::-webkit-progress-value{background:var(--brick-fired)}.giving-meter progress::-moz-progress-bar{background:var(--brick-fired)}
 .giving-cause,.giving-admin,.giving-committee{background:var(--paper);border:1px solid var(--line);border-radius:18px;margin-bottom:1.2rem;overflow:hidden}
 .giving-cause,.giving-pledge{scroll-margin-top:6rem}.giving-image{position:relative;height:clamp(135px,24vw,250px);overflow:hidden;display:grid;place-items:center;background:var(--brick-wash);color:var(--brick)}
-.giving-image-iima img{width:100%;height:100%;min-height:0;object-fit:cover;object-position:50% 57%;border-radius:0}
-.giving-image-sharanya svg{display:block;width:clamp(120px,32vw,265px);height:90%}.giving-image-sharanya{background:linear-gradient(120deg,var(--tint),var(--brick-wash));border-bottom:1px solid var(--line)}
+.giving-image img{width:100%;height:100%;min-height:0;object-fit:cover;object-position:50% 57%;border-radius:0}
+.giving-image-sharanya{border-bottom:1px solid var(--line)}.giving-image-sharanya img{object-position:center 48%}
+.giving-image-credit{margin:.2rem clamp(.9rem,3.5vw,2rem) 0;font-size:.78rem;color:var(--muted);text-align:right}
+.giving-donors{color:var(--ink);font-weight:650;font-size:.88rem}
+.giving-story-photo{display:grid;grid-template-columns:minmax(85px,1fr) 1.85fr;gap:.7rem;align-items:center;margin:1rem 0;border:1px solid var(--line);border-radius:10px;overflow:hidden;padding:.55rem}
+.giving-story-photo img{width:100%;max-height:164px;object-fit:cover;border-radius:6px}.giving-story-photo figcaption{font-size:.88rem;line-height:1.42}.giving-story-photo small{display:block;color:var(--muted);margin-top:.25rem}
 .giving-image span{position:absolute;bottom:.65rem;left:.7rem;background:var(--paper);color:var(--ink);border-radius:24px;font:650 .72rem/1 var(--mono);padding:.42rem .65rem}
 .giving-cause-grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:clamp(.95rem,3.3vw,2.1rem);padding:clamp(.9rem,3.5vw,2rem)}
 .giving-story h2{font:650 clamp(1.75rem,4vw,2.7rem)/1.07 var(--serif);margin:.2rem 0 .5rem}.giving-story p:not(.giving-label){margin:.65rem 0}

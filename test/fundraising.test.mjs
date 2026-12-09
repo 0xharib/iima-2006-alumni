@@ -83,3 +83,35 @@ test('invalid or cross-origin pledges cannot enter production data',async()=>{
   assert.equal((await worker.fetch(req,env)).status,403);
   assert.equal(sqlite.prepare('SELECT count(*) AS total FROM fundraising_pledges').get().total,0);
 });
+
+test('the IIMA choices are Scholarship and Research; unique donor counts include anonymous pledges per cause',async()=>{
+  const {call,owner,sujay,tahseen,sqlite}=await setup();
+  const first=await call('/fundraising',owner);
+  assert.match(first.headers.get('Content-Security-Policy'),/img-src [^;]*https:\/\/sharanyaearth\.org/);
+  const html=await body(first);
+  assert.match(html,/<option value="research">Research<\/option>/);
+  assert.doesNotMatch(html,/Seminar hall|Classroom infrastructure|before asking anyone to pay/);
+  assert.equal((html.match(/0 donors/g)||[]).length,2);
+  assert.match(html,/sharanyaearth\.org\/wp-content\/uploads\/.+animal-sanctuary\.jpg/);
+  assert.match(html,/sharanyaearth\.org\/jimmy-joy\//);
+  assert.doesNotMatch((await call('/',owner)).headers.get('Content-Security-Policy'),/sharanyaearth\.org/);
+  assert.match(location(await call('/fundraising/pledge',owner,values({preference:'research'}))),/result=saved/);
+  assert.match(location(await call('/fundraising/pledge',owner,values({preference:'classroom',revision:revision(sqlite)}))),/result=invalid/);
+  await call('/fundraising/pledge',owner,values({preference:'research',amount:'6000',revision:revision(sqlite)}));
+  await call('/fundraising/pledge',sujay,values());
+  await call('/fundraising/pledge',owner,values({cause:'sharanya',amount:'1000',preference:''}));
+  const page=await body(await call('/fundraising',tahseen));
+  assert.match(page,/href="#iima"[^]*?₹11,000[^]*?2 donors/);
+  assert.match(page,/href="#sharanya"[^]*?₹1,000[^]*?1 donor</);
+  assert.match(await body(await call('/fundraising/admin',sujay)),/Anonymous to classmates · Research/);
+});
+test('research migration preserves legacy preferences, amount, recognition and follow-up',async()=>{
+  const {readFileSync}=await import('node:fs');
+  const {sqlite}=fixture({skip:['0040_fundraising_research.sql']});
+  sqlite.exec("INSERT INTO fundraising_pledges VALUES(1,'iima',5000,'credit','classroom',123,'original-revision',456,2)");
+  const before=sqlite.prepare('SELECT * FROM fundraising_pledges').get();
+  sqlite.exec(readFileSync(new URL('../migrations/0040_fundraising_research.sql',import.meta.url),'utf8'));
+  assert.deepEqual(sqlite.prepare('SELECT * FROM fundraising_pledges').get(),before);
+  sqlite.exec("UPDATE fundraising_pledges SET preference='research'");
+  assert.equal(sqlite.prepare('SELECT preference FROM fundraising_pledges').get().preference,'research');
+});
