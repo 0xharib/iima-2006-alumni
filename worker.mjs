@@ -1,4 +1,4 @@
-import {fundraisingAccess,fundraisingRoute,fundraisingTeaser} from './fundraising.mjs';
+import {fundraisingListed,fundraisingRoute,fundraisingTeaser} from './fundraising.mjs';
 import {memorySearchPredicate,memorySearchArgs} from './memory-search.mjs';
 import {serveMemoryVideo} from './memory-video.mjs';
 import {literaryMemorySearch,literaryMemoryPickerScript} from './lsd-memory-picker.mjs';
@@ -214,7 +214,7 @@ async function route(req, env, record, setViewer, ctx) {
     const live=publishedTnite(state);
     return {lsd:!!literary,tnite:!!(state?.can_review||(live&&live.listed!==false)),
       tniteHome:!!(state?.can_review||(live&&live.homeBanner!==false)),
-      fundraising:fundraisingAccess(member.id)};
+      fundraising:fundraisingListed};
   });
   // Page chrome (header avatar and unread count) is loaded only when an HTML page is rendered for a
   // signed-in GET. JSON panels, fragments and action endpoints never pay for it.

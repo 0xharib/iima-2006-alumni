@@ -1,9 +1,9 @@
 import {pledgeWorkbook} from './reunion-export.mjs';
 import {fundraisingPhotos} from './fundraising-photos.mjs';
-// Pilot permissions are independent of general site admin roles. No public mode or payment route.
-const reviewers = new Set([44,240,251]);
+// Signed-in classmates can use the direct link; discovery is controlled separately.
+export const fundraisingListed = false;
+// General site admins do not inherit access to the pledge ledger or export.
 const committee = new Set([44,240,251]);
-export const fundraisingAccess = id => reviewers.has(id);
 export const fundraisingAdmin = id => committee.has(id);
 
 const causes = [
@@ -73,8 +73,8 @@ function fundraisingAdminPanel(rows,notice,inline){
     <button name="action" value="${row.contacted_at?'reopen':'contacted'}">${row.contacted_at?'Reopen follow-up':'Mark contacted'}</button></form></div></li>`).join('')}</ul>`:'<p>No pledges yet.</p>'}</section>`;}).join('')}</section>`;
 }
 export async function fundraisingRoute({req,u,member,one,all,show,redirect,missing}){
+  if(!member?.id)return missing();
   const me=member.id, path=u.pathname, post=req.method==='POST';
-  if(!fundraisingAccess(me))return missing();
   const admin=fundraisingAdmin(me);
   if(path.startsWith('/fundraising/photos/')){
     const file=path.slice('/fundraising/photos/'.length);

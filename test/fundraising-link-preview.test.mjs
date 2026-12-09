@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fixture,body} from './fixture.mjs';
 
-test('Giving Back share metadata is fixed and never exposes pilot content or widens access',async()=>{
+test('Giving Back share metadata is fixed and never exposes pledge details or donor identities',async()=>{
   const {sqlite,call,session}=fixture();
   sqlite.exec(`INSERT INTO roster VALUES(44,'Pilot Person','D1','');
     INSERT INTO members(id,role,invited) VALUES(44,'member',1);
@@ -24,7 +24,7 @@ test('Giving Back share metadata is fixed and never exposes pilot content or wid
     assert.doesNotMatch(await body(await call(routed.headers.get('Location'))),/og:title" content="Giving Back Together/);
   }
   const member=await session(2,'bbe2'),pilot=await session(44,'bbe44');
-  assert.equal((await call('/fundraising',member)).status,404);
+  assert.doesNotMatch(await body(await call('/fundraising',member)),/Pilot Person|Download Excel|Your pledge for IIM Ahmedabad/);
   assert.match(await body(await call('/fundraising/admin',pilot)),/Download Excel/);
   assert.match(await body(await call('/fundraising',pilot)),/Your pledge for IIM Ahmedabad: ₹8,76,543/);
 });

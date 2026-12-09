@@ -16,18 +16,20 @@ const values=(overrides={})=>({cause:'iima',amount:'5000',recognition:'anonymous
 const location=r=>r.headers.get('Location');
 const revision=(db,member=44,cause='iima')=>db.prepare('SELECT revision FROM fundraising_pledges WHERE member=? AND cause=?').get(member,cause)?.revision;
 
-test('fundraising page and all mutations are limited to the three named members; only Arun, Tahseen and Sujay see the ledger',async()=>{
+test('fundraising is link-only for signed-in classmates; only the three named admins can see or modify the ledger',async()=>{
   const {call,owner,sujay,tahseen,ordinary,otherAdmin,sqlite}=await setup();
   assert.equal(location(await call('/fundraising')),'/signin?next=%2Ffundraising');
   assert.equal((await call('/fundraising',owner)).headers.get('Cache-Control'),'private, no-store');
   for(const cookie of [ordinary,otherAdmin]){
-    for(const url of ['/fundraising','/fundraising/admin','/fundraising/pledge','/fundraising/missing']){
+    for(const url of ['/fundraising/admin','/fundraising/admin/pledges.xlsx','/fundraising/missing']){
       assert.equal((await call(url,cookie)).status,404);
       assert.equal((await call(url,cookie,values())).status,404);
     }
+    assert.doesNotMatch(await body(await call('/fundraising',cookie)),/id="fundraising-admin"|Download Excel/);
+    assert.equal((await call('/fundraising/pledge',cookie)).status,404);
     assert.doesNotMatch(await body(await call('/',cookie)),/href="\/fundraising"/);
   }
-  for(const cookie of [owner,sujay,tahseen]){
+  for(const cookie of [owner,sujay,tahseen,ordinary,otherAdmin]){
     const page=await body(await call('/fundraising',cookie));
     assert.doesNotMatch(page,/Pledged, not collected|No payment is taken here|Both options count toward the group total/);
     assert.match(page,/<h3>Make a pledge for IIM Ahmedabad<\/h3>/);
@@ -36,7 +38,9 @@ test('fundraising page and all mutations are limited to the three named members;
     assert.match(page,/Sujay and Tahseen will use these details to follow up/);
     assert.doesNotMatch(page,/Arun, Tahseen and Sujay/);
     assert.match(page,/₹1 crore target/);assert.match(page,/₹25 lakh target/);
-    assert.match(await body(await call('/',cookie)),/class="giving-teaser" href="\/fundraising"/);
+    for(const path of ['/','/people','/reunion']){
+      assert.doesNotMatch(await body(await call(path,cookie)),/class="giving-teaser"|href="\/fundraising"/);
+    }
   }
   assert.match(await body(await call('/fundraising/admin',owner)),/Download Excel/);
   assert.equal((await call('/fundraising/admin',owner,values())).status,400);
@@ -139,8 +143,8 @@ test('both same-origin Sharanya photos decode as WebP and inherit the fundraisin
   for(const file of ['animal-sanctuary-v1.webp','jimmy-joy-v1.webp']){
     const path='/fundraising/photos/'+file;
     assert.equal((await call(path)).status,303);
-    assert.equal((await call(path,ordinary)).status,404);
-    assert.equal((await call(path,otherAdmin)).status,404);
+    assert.equal((await call(path,ordinary)).status,200);
+    assert.equal((await call(path,otherAdmin)).status,200);
     assert.equal((await call(path,sujay)).status,200);
     const r=await call(path,owner);
     assert.equal(r.status,200);
@@ -190,4 +194,16 @@ test('inline admin panel and Excel report contain pledges only, for the three na
   await call('/fundraising/pledge',owner,values({revision:revision(sqlite),action:'withdraw'}));
   const saved=await call(url,tahseen);
   assert.doesNotMatch(Buffer.from(await saved.arrayBuffer()).toString('utf8'),/Arun Devanathan|78654/);
+});
+
+test('an ordinary classmate can save and withdraw their own pledge without seeing another donor',async()=>{
+  const {call,sqlite,owner,ordinary}=await setup();
+  assert.match(location(await call('/fundraising/pledge',owner,values({amount:'11223'}))),/result=saved/);
+  assert.match(location(await call('/fundraising/pledge',ordinary,values({amount:'2200'}))),/result=saved/);
+  const page=await body(await call('/fundraising',ordinary));
+  assert.match(page,/Your pledge for IIM Ahmedabad: ₹2,200/);
+  assert.match(page,/₹13,423/);
+  assert.doesNotMatch(page,/Arun Devanathan|owner@example.test|₹11,223|value="11223"|Download Excel/);
+  assert.match(location(await call('/fundraising/pledge',ordinary,values({action:'withdraw',revision:revision(sqlite,2)}))),/result=withdrawn/);
+  assert.equal(sqlite.prepare('SELECT member FROM fundraising_pledges').get().member,44);
 });
