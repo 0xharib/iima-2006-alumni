@@ -1,7 +1,8 @@
+import {pledgeWorkbook} from './reunion-export.mjs';
 import {fundraisingPhotos} from './fundraising-photos.mjs';
 // Pilot permissions are independent of general site admin roles. No public mode or payment route.
 const reviewers = new Set([44,240,251]);
-const committee = new Set([240,251]);
+const committee = new Set([44,240,251]);
 export const fundraisingAccess = id => reviewers.has(id);
 export const fundraisingAdmin = id => committee.has(id);
 
@@ -34,13 +35,13 @@ function pledgeForm(c, own, notice){
     ${c.id==='iima'? `<label>IIMA preference (optional)<select name="preference">${options.map(([value,label])=>`<option value="${value}"${own?.preference===value?' selected':''}>${label}</option>`).join('')}</select></label>`:''}
     <fieldset class="giving-choice"><legend>Recognition</legend><div class="giving-choice-options"><label><input type="radio" name="recognition" value="anonymous"${credit?'':' checked'}> Keep my pledge anonymous to classmates</label>
     <label><input type="radio" name="recognition" value="credit"${credit?' checked':''}> I’m happy to be credited by name</label></div></fieldset>
-    <p class="giving-privacy">Both options count toward the group total. Tahseen and Sujay can see your name and amount to follow up. Individual amounts aren’t displayed to classmates.</p>
+    <p class="giving-privacy">Both options count toward the group total. The fundraising admins (Arun, Tahseen and Sujay) can see and download your name and amount to follow up. Individual amounts aren’t displayed to classmates.</p>
     <button name="action" value="save">${own?'Update pledge':'Save pledge'}</button>
     </form>
     ${own?`<details class="giving-withdraw"><summary>Withdraw pledge</summary><form action="/fundraising/pledge" method="post">${hidden('cause',c.id)}${hidden('revision',own.revision)}<button name="action" value="withdraw">Confirm withdrawal</button></form></details>`:''}
     </div>`;
 }
-export function fundraisingPage({totals,own,admin,notice,noticeCause}){
+export function fundraisingPage({totals,own,admin,notice,noticeCause,adminRows=[],adminNotice}){
   const alerts={saved:'Pledge saved. The committee will follow up separately with payment details.',withdrawn:'Your pledge was withdrawn.',stale:'This pledge changed since you opened the page. Review the current details below and try again.',invalid:'Enter a positive whole-rupee amount and choose a recognition option.'};
   return `<div class="giving-page"><header class="giving-hero"><p class="giving-label">Section Dhoom · IIMA Class of 2006</p><h1>Giving back together.</h1><p>Twenty years later, let’s do something lasting as a batch. Whether or not you’re joining the reunion, you can pledge to either cause or both.</p><p class="giving-next">Choose a cause below. Pledge what feels right. The committee will share payment details separately.</p></header>
   <section class="giving-progress" aria-label="Batch pledge progress"><div class="giving-progress-head"><h2>Where we stand</h2><p>Batch-wide targets · Pledged, not collected</p></div><div class="giving-meters">${causes.map(c=>meter(c,totals[c.id])).join('')}</div></section>
@@ -61,16 +62,21 @@ export function fundraisingPage({totals,own,admin,notice,noticeCause}){
     </figure>
     <a class="giving-source" href="https://sharanyaearth.org/about/">Explore Sharanya’s work</a>`}
     </div>${pledgeForm(c,own[c.id],noticeCause===c.id&&Object.hasOwn(alerts,notice)?alerts[notice]:null)}</div></section>`).join('')}
-    ${admin?'<aside class="giving-committee"><a class="cta" href="/fundraising/admin">Fundraising admin</a><p>View pledges and track follow-up.</p></aside>':''}</div>`;
+    ${admin?fundraisingAdminPanel(adminRows,adminNotice,true):''}</div>`;
 }
 export function fundraisingAdminPage(rows,notice){
-  return `<div class="giving-page"><header class="giving-hero"><p class="giving-label">Fundraising committee</p><h1>Pledge follow-up</h1><p>Only the two fundraising admins can view this list. Use it to follow up privately; this page doesn’t send messages or record payments.</p><a class="cta" href="/fundraising">Back to fundraising</a></header>
+  return `<div class="giving-page"><header class="giving-hero"><p class="giving-label">Fundraising committee</p><h1>Pledge follow-up</h1><a class="cta" href="/fundraising#fundraising-admin">Back to fundraising</a></header>${fundraisingAdminPanel(rows,notice,false)}</div>`;
+}
+function fundraisingAdminPanel(rows,notice,inline){
+  return `<section class="giving-committee" id="fundraising-admin" aria-labelledby="fundraising-admin-title">
+  <div class="giving-admin-head"><div><h2 id="fundraising-admin-title">Fundraising admin</h2><p>Only Arun, Tahseen and Sujay can see or download these pledge details.</p></div>
+  <a class="cta giving-export" href="/fundraising/admin/pledges.xlsx">Download Excel</a></div>
   ${notice==='saved'?'<p class="giving-notice" role="status">Follow-up status updated.</p>':notice==='stale'?'<p class="giving-notice" role="status">That pledge changed. Review the list and try again.</p>':''}
   ${causes.map(c=>{const entries=rows.filter(row=>row.cause===c.id);return `<section class="giving-admin" aria-label="${c.name} pledges"><h2>${c.name}</h2><p>${entries.length} ${entries.length===1?'pledge':'pledges'} · ${rupees(entries.reduce((sum,row)=>sum+row.amount,0))} pledged</p>
   ${entries.length?`<ul>${entries.map(row=>`<li><div><strong><a href="/people/${row.member}">${e(row.name)}</a></strong><span>${e(row.email||'No email on file')}</span></div>
     <div><strong>${rupees(row.amount)}</strong><span>${row.recognition==='credit'?'May be credited':'Anonymous to classmates'}${row.preference?' · '+e(preferenceLabel(row.preference)):''}</span></div>
-    <div><span>${row.contacted_at?'Contacted':'Needs follow-up'}</span><form method="post" action="/fundraising/admin">${hidden('cause',c.id)}${hidden('member',row.member)}${hidden('revision',row.revision)}
-    <button name="action" value="${row.contacted_at?'reopen':'contacted'}">${row.contacted_at?'Reopen follow-up':'Mark contacted'}</button></form></div></li>`).join('')}</ul>`:'<p>No pledges yet.</p>'}</section>`;}).join('')}</div>`;
+    <div><span>${row.contacted_at?'Contacted':'Needs follow-up'}</span><form method="post" action="/fundraising/admin">${inline?hidden('return','page'):''}${hidden('cause',c.id)}${hidden('member',row.member)}${hidden('revision',row.revision)}
+    <button name="action" value="${row.contacted_at?'reopen':'contacted'}">${row.contacted_at?'Reopen follow-up':'Mark contacted'}</button></form></div></li>`).join('')}</ul>`:'<p>No pledges yet.</p>'}</section>`;}).join('')}</section>`;
 }
 export async function fundraisingRoute({req,u,member,one,all,show,redirect,missing}){
   const me=member.id, path=u.pathname, post=req.method==='POST';
@@ -83,21 +89,34 @@ export async function fundraisingRoute({req,u,member,one,all,show,redirect,missi
       headers:{'Content-Type':'image/webp','Cache-Control':'private, no-store'}
     });
   }
+  const adminRows=()=>all(`SELECT p.*,r.name,c.email FROM fundraising_pledges p JOIN roster r ON r.id=p.member
+      LEFT JOIN reminder_contacts c ON c.batchmate_id=p.member ORDER BY p.contacted_at IS NOT NULL,p.updated DESC,r.name`);
+  if(path==='/fundraising/admin/pledges.xlsx'){
+    if(post||!admin)return missing();
+    const rows=await all(`SELECT r.name,p.cause,p.amount,p.recognition,p.preference,p.contacted_at
+      FROM fundraising_pledges p JOIN roster r ON r.id=p.member ORDER BY p.cause,r.name,p.member`);
+    const workbook=pledgeWorkbook([['Donor','Cause','Pledged amount (INR)','Recognition','IIMA preference','Follow-up'],
+      ...rows.map(row=>[row.name,causes.find(c=>c.id===row.cause)?.name,row.amount,row.recognition==='credit'?'May be credited':'Anonymous to classmates',
+        row.cause==='iima'?preferenceLabel(row.preference):'',row.contacted_at?'Contacted':'Needs follow-up'])]);
+    return new Response(workbook,{headers:{
+      'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition':'attachment; filename="section-dhoom-pledges.xlsx"',
+      'Cache-Control':'private, no-store'
+    }});
+  }
   if(path==='/fundraising'&&!post){
-    const [totals,own]=await Promise.all([
+    const [totals,own,rows]=await Promise.all([
       all('SELECT cause,sum(amount) AS total,count(DISTINCT member) AS donors FROM fundraising_pledges GROUP BY cause'),
-      all('SELECT cause,amount,recognition,preference,revision FROM fundraising_pledges WHERE member=?',me)
+      all('SELECT cause,amount,recognition,preference,revision FROM fundraising_pledges WHERE member=?',me),admin?adminRows():[]
     ]);
     return show('Giving back together',fundraisingPage({totals:Object.fromEntries(totals.map(row=>[row.cause,row])),
-      own:Object.fromEntries(own.map(row=>[row.cause,row])),admin,notice:u.searchParams.get('result'),noticeCause:u.searchParams.get('cause')}));
+      own:Object.fromEntries(own.map(row=>[row.cause,row])),admin,notice:u.searchParams.get('result'),noticeCause:u.searchParams.get('cause'),adminRows:rows,adminNotice:u.searchParams.get('followup')}));
   }
   if(path!=='/fundraising/pledge'&&path!=='/fundraising/admin')return missing();
   if(path==='/fundraising/admin'&&!admin)return missing();
   if(!post){
     if(path!=='/fundraising/admin')return missing();
-    const rows=await all(`SELECT p.*,r.name,c.email FROM fundraising_pledges p JOIN roster r ON r.id=p.member
-      LEFT JOIN reminder_contacts c ON c.batchmate_id=p.member ORDER BY p.contacted_at IS NOT NULL,p.updated DESC,r.name`);
-    return show('Pledge follow-up',fundraisingAdminPage(rows,u.searchParams.get('result')));
+    return show('Pledge follow-up',fundraisingAdminPage(await adminRows(),u.searchParams.get('result')));
   }
   let f;
   try {f=await req.formData();}catch{return new Response('Invalid form',{status:400});}
@@ -109,7 +128,8 @@ export async function fundraisingRoute({req,u,member,one,all,show,redirect,missi
     const valid=await one(`UPDATE fundraising_pledges SET contacted_at=?,contacted_by=?,revision=?
       WHERE member=? AND cause=? AND revision=? RETURNING member`,action==='contacted'?Date.now():null,
       action==='contacted'?me:null,crypto.randomUUID(),Number(memberId),cause,rev);
-    return redirect('/fundraising/admin?result='+(valid?'saved':'stale'));
+    const result=valid?'saved':'stale';
+    return redirect(f.get('return')==='page'?'/fundraising?followup='+result+'#fundraising-admin':'/fundraising/admin?result='+result);
   }
   if(action==='withdraw'){
     const row=await one('DELETE FROM fundraising_pledges WHERE member=? AND cause=? AND revision=? RETURNING member',me,cause,rev);
@@ -173,7 +193,11 @@ export const fundraisingCSS=`
 .giving-pledge .giving-privacy{font-size:.84rem;color:var(--muted);margin:.48rem 0 .7rem}
 .giving-pledge button,.giving-admin button{margin:0;background:var(--brick);color:var(--on-brick);border:0;min-height:42px}.giving-pledge button:hover,.giving-admin button:hover{background:var(--brick-deep)}
 .giving-withdraw{margin-top:.5rem}.giving-withdraw summary{cursor:pointer;font-size:.87rem;color:var(--muted);padding:.26rem 0}
-.giving-admin,.giving-committee{padding:1rem}.giving-admin h2,.giving-admin p,.giving-committee p{margin:.15rem 0}
+.giving-admin,.giving-committee{padding:1rem}
+.giving-committee{scroll-margin-top:6rem;background:var(--tint)}
+.giving-admin-head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.6rem;margin:0 0 .8rem}
+.giving-admin-head h2{margin:0}.giving-admin-head p{color:var(--muted);font-size:.9rem}.giving-export{white-space:nowrap;border:1px solid var(--line)}
+.giving-committee .giving-admin:last-child{margin-bottom:0}.giving-admin h2,.giving-admin p,.giving-committee p{margin:.15rem 0}
 .giving-admin ul{margin:.7rem 0 0;padding:0;list-style:none}.giving-admin li{border-top:1px solid var(--line);padding:.7rem 0;display:grid;grid-template-columns:1.15fr 1fr minmax(125px,auto);gap:.45rem;align-items:start;overflow-wrap:anywhere}
 .giving-admin li span{display:block;color:var(--muted);font-size:.83rem}.giving-admin li form{margin-top:.25rem}
 .giving-notice{padding:.72rem .8rem;margin:.35rem 0 .75rem;background:var(--paper);border:1px solid var(--brick);border-radius:8px}

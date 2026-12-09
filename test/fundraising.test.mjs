@@ -16,7 +16,7 @@ const values=(overrides={})=>({cause:'iima',amount:'5000',recognition:'anonymous
 const location=r=>r.headers.get('Location');
 const revision=(db,member=44,cause='iima')=>db.prepare('SELECT revision FROM fundraising_pledges WHERE member=? AND cause=?').get(member,cause)?.revision;
 
-test('fundraising page and all mutations are limited to the three named members; only Tahseen and Sujay see the ledger',async()=>{
+test('fundraising page and all mutations are limited to the three named members; only Arun, Tahseen and Sujay see the ledger',async()=>{
   const {call,owner,sujay,tahseen,ordinary,otherAdmin,sqlite}=await setup();
   assert.equal(location(await call('/fundraising')),'/signin?next=%2Ffundraising');
   assert.equal((await call('/fundraising',owner)).headers.get('Cache-Control'),'private, no-store');
@@ -33,8 +33,8 @@ test('fundraising page and all mutations are limited to the three named members;
     assert.match(page,/₹1 crore target/);assert.match(page,/₹25 lakh target/);
     assert.match(await body(await call('/',cookie)),/class="giving-teaser" href="\/fundraising"/);
   }
-  assert.equal((await call('/fundraising/admin',owner)).status,404);
-  assert.equal((await call('/fundraising/admin',owner,values())).status,404);
+  assert.match(await body(await call('/fundraising/admin',owner)),/Download Excel/);
+  assert.equal((await call('/fundraising/admin',owner,values())).status,400);
   assert.match(await body(await call('/fundraising/admin',sujay)),/No pledges yet/);
   assert.match(await body(await call('/fundraising/admin',tahseen)),/No pledges yet/);
   assert.equal(sqlite.prepare('SELECT count(*) AS total FROM fundraising_pledges').get().total,0);
@@ -49,7 +49,7 @@ test('signed-in members can pledge both causes, edit and withdraw; amounts sum p
   assert.match(location(await call('/fundraising/pledge',owner,values({amount:'9999'}))),/result=stale/);
   const peerView=await body(await call('/fundraising',sujay));
   assert.match(peerView,/₹21,000/);assert.match(peerView,/₹2,000/);
-  assert.doesNotMatch(peerView,/Arun Devanathan|owner@example.test|value="5000"/);
+  assert.doesNotMatch(peerView.split('id="fundraising-admin"')[0],/Arun Devanathan|owner@example.test|value="5000"/);
   const first=revision(sqlite);
   assert.match(location(await call('/fundraising/pledge',owner,values({revision:first,amount:'8000',recognition:'credit'}))),/result=saved/);
   assert.match(location(await call('/fundraising/pledge',owner,values({revision:first,action:'withdraw'}))),/result=stale/);
@@ -135,4 +135,41 @@ test('both same-origin Sharanya photos decode as WebP and inherit the fundraisin
     assert.ok(bytes.length>1000);
   }
   assert.equal((await call('/fundraising/photos/unknown-v1.webp',owner)).status,404);
+});
+
+test('inline admin panel and Excel report contain pledges only, for the three named admins',async()=>{
+  const {call,owner,sujay,tahseen,ordinary,otherAdmin,sqlite}=await setup();
+  const url='/fundraising/admin/pledges.xlsx';
+  assert.equal((await call(url)).status,303);
+  for(const cookie of [ordinary,otherAdmin]){
+    assert.equal((await call(url,cookie)).status,404);
+    assert.equal((await call('/fundraising/admin',cookie)).status,404);
+    assert.doesNotMatch(await body(await call('/',cookie)),/Download Excel/);
+  }
+  await call('/fundraising/pledge',owner,values({amount:'78654',preference:'research'}));
+  await call('/fundraising/pledge',sujay,values({cause:'sharanya',amount:'34567',preference:'',recognition:'credit'}));
+  for(const cookie of [owner,sujay,tahseen]){
+    const html=await body(await call('/fundraising',cookie));
+    const admin=html.slice(html.indexOf('id="fundraising-admin"'));
+    assert.match(admin,/Download Excel[\s\S]*Arun Devanathan[\s\S]*₹78,654[\s\S]*Sujay Shah[\s\S]*₹34,567/);
+    const r=await call(url,cookie);
+    assert.equal(r.status,200);
+    assert.match(r.headers.get('Content-Type'),/spreadsheetml\.sheet/);
+    assert.equal(r.headers.get('Content-Disposition'),'attachment; filename="section-dhoom-pledges.xlsx"');
+    assert.equal(r.headers.get('Cache-Control'),'private, no-store');
+    const bytes=Buffer.from(await r.arrayBuffer());
+    const file=bytes.toString('utf8');
+    assert.equal(bytes.readUInt32LE(0),0x04034b50);
+    assert.match(file,/sheet name="Pledges"/);
+    assert.match(file,/Arun Devanathan/);
+    assert.match(file,/<c r="C[2-9]"><v>78654<\/v>/);
+    assert.match(file,/Sharanya Earth Foundation/);
+    assert.doesNotMatch(file,/owner@example\.test|committee@example\.test/);
+  }
+  const rev=revision(sqlite);
+  assert.equal(location(await call('/fundraising/admin',owner,{cause:'iima',member:'44',revision:rev,action:'contacted',return:'page'})),'/fundraising?followup=saved#fundraising-admin');
+  assert.match(await body(await call('/fundraising?followup=saved',owner)),/Follow-up status updated/);
+  await call('/fundraising/pledge',owner,values({revision:revision(sqlite),action:'withdraw'}));
+  const saved=await call(url,tahseen);
+  assert.doesNotMatch(Buffer.from(await saved.arrayBuffer()).toString('utf8'),/Arun Devanathan|78654/);
 });

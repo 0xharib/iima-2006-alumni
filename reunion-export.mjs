@@ -9,7 +9,7 @@ const xml = value => String(value).toWellFormed()
   .replace(/_x[0-9a-f]{4}_/gi, match => '_x005F_' + match.slice(1))
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\r/g, '&#13;');
 
-function worksheet(rows) {
+function worksheet(rows, widths) {
   const data = rows.map((row, index) => '<row r="' + (index + 1) + '">' + row.map((value, column) => {
     const ref = String.fromCharCode(65 + column) + (index + 1);
     if (value == null || value === '') return '<c r="' + ref + '"/>';
@@ -17,7 +17,9 @@ function worksheet(rows) {
     return '<c r="' + ref + '" t="inlineStr"><is><t xml:space="preserve">' + xml(value) + '</t></is></c>';
   }).join('') + '</row>').join('');
   const lastColumn = String.fromCharCode(64 + rows[0].length);
-  return `<worksheet xmlns="${sheetNS}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="${rows[0].length}" width="22" customWidth="1"/></cols><sheetData>${data}</sheetData><autoFilter ref="A1:${lastColumn}${rows.length}"/></worksheet>`;
+  const cols = widths?widths.map((width,i)=>`<col min="${i+1}" max="${i+1}" width="${width}" customWidth="1"/>`).join(''):
+    `<col min="1" max="${rows[0].length}" width="22" customWidth="1"/>`;
+  return `<worksheet xmlns="${sheetNS}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${cols}</cols><sheetData>${data}</sheetData><autoFilter ref="A1:${lastColumn}${rows.length}"/></worksheet>`;
 }
 
 function crc32(bytes) {
@@ -91,5 +93,16 @@ export function reunionWorkbook(rows, merchRows=[]) {
     'xl/worksheets/sheet1.xml': worksheet(attendees),
     'xl/worksheets/sheet2.xml': worksheet(children),
     'xl/worksheets/sheet3.xml': worksheet(merch),
+  });
+}
+
+// Keep pledge amounts numeric and donor-supplied text as literal cells.
+export function pledgeWorkbook(rows) {
+  return zip({
+    '[Content_Types].xml': '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>',
+    '_rels/.rels': `<Relationships xmlns="${packageNS}"><Relationship Id="rId1" Type="${officeNS}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+    'xl/workbook.xml': `<workbook xmlns="${sheetNS}" xmlns:r="${officeNS}"><bookViews><workbookView/></bookViews><sheets><sheet name="Pledges" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels': `<Relationships xmlns="${packageNS}"><Relationship Id="rId1" Type="${officeNS}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+    'xl/worksheets/sheet1.xml': worksheet(rows,[29,30,24,28,30,20]),
   });
 }
