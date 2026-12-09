@@ -8,12 +8,10 @@ export const fundraisingAdmin = id => committee.has(id);
 
 const causes = [
   {id:'iima',name:'IIM Ahmedabad',title:'Give back to the place that shaped us',target:10_000_000,
-    description:'Give through the IIMA Endowment Fund to help talented students access an IIMA education, or support research that advances management practice and public policy.'},
+    description:'Founded by IIMA alumni, the IIMA Endowment Fund pools contributions to support the Institute’s long-term academic goals. Giving through the Fund helps make an IIMA education more accessible and supports research that benefits business and society.'},
   {id:'sharanya',name:'Sharanya Earth Foundation',title:'Help rescued animals get moving again',target:2_500_000,
     description:'Co-founded by our batchmate Rohit Shankar, Sharanya rescues and rehabilitates animals in and around Puducherry and neighbouring Tamil Nadu. Its seven-acre sanctuary is being developed as a home for animals that cannot safely return to the streets.'}
 ];
-const options=[['','No preference yet'],['scholarship','Need- and merit-based scholarship'],['research','Research']];
-const preferenceLabel=value=>options.find(([id])=>id===value)?.[1]??({'seminar-hall':'Seminar hall (previous option)',classroom:'Classroom infrastructure (previous option)'})[value]??'';
 const rupees=value=>'₹'+new Intl.NumberFormat('en-IN').format(value);
 const targetLabel=id=>id==='iima'?'₹1 crore':'₹25 lakh';
 const e=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
@@ -32,10 +30,9 @@ function pledgeForm(c, own, notice){
     <form action="/fundraising/pledge" method="post">
     ${hidden('cause',c.id)}${hidden('revision',own?.revision)}
     <label>Amount in ₹ <input name="amount" type="number" inputmode="numeric" min="1" step="1" max="100000000" placeholder="e.g. 5000" value="${own?.amount??''}" required></label>
-    ${c.id==='iima'? `<label>IIMA preference (optional)<select name="preference">${options.map(([value,label])=>`<option value="${value}"${own?.preference===value?' selected':''}>${label}</option>`).join('')}</select></label>`:''}
     <fieldset class="giving-choice"><legend>Recognition</legend><div class="giving-choice-options"><label><input type="radio" name="recognition" value="anonymous"${credit?'':' checked'}> Keep my pledge anonymous to classmates</label>
     <label><input type="radio" name="recognition" value="credit"${credit?' checked':''}> I’m happy to be credited by name</label></div></fieldset>
-    <p class="giving-privacy">Both options count toward the group total. The fundraising admins (Arun, Tahseen and Sujay) can see and download your name and amount to follow up. Individual amounts aren’t displayed to classmates.</p>
+    <p class="giving-privacy">Both options count toward the group total. The fundraising admins (Arun, Tahseen and Sujay) can see and download your name and amount to follow up.</p>
     <button name="action" value="save">${own?'Update pledge':'Save pledge'}</button>
     </form>
     ${own?`<details class="giving-withdraw"><summary>Withdraw pledge</summary><form action="/fundraising/pledge" method="post">${hidden('cause',c.id)}${hidden('revision',own.revision)}<button name="action" value="withdraw">Confirm withdrawal</button></form></details>`:''}
@@ -43,14 +40,14 @@ function pledgeForm(c, own, notice){
 }
 export function fundraisingPage({totals,own,admin,notice,noticeCause,adminRows=[],adminNotice}){
   const alerts={saved:'Pledge saved. The committee will follow up separately with payment details.',withdrawn:'Your pledge was withdrawn.',stale:'This pledge changed since you opened the page. Review the current details below and try again.',invalid:'Enter a positive whole-rupee amount and choose a recognition option.'};
-  return `<div class="giving-page"><header class="giving-hero"><p class="giving-label">Section Dhoom · IIMA Class of 2006</p><h1>Giving back together.</h1><p>Twenty years later, let’s do something lasting as a batch. Whether or not you’re joining the reunion, you can pledge to either cause or both.</p><p class="giving-next">Choose a cause below. Pledge what feels right. The committee will share payment details separately.</p></header>
-  <section class="giving-progress" aria-label="Batch pledge progress"><div class="giving-progress-head"><h2>Where we stand</h2><p>Batch-wide targets · Pledged, not collected</p></div><div class="giving-meters">${causes.map(c=>meter(c,totals[c.id])).join('')}</div></section>
+  return `<div class="giving-page"><header class="giving-hero"><p class="giving-label">Section Dhoom · IIMA Class of 2006</p><h1>Giving back together.</h1><p>Twenty years later, let’s do something lasting as a batch. Whether or not you’re joining the reunion, you can pledge to either cause or both.</p><p class="giving-next">Choose a cause below. Pledge what feels right. The committee will share payment details separately.</p>
+  <section class="giving-progress" aria-label="Batch pledge progress"><div class="giving-progress-head"><h2>Pledge progress</h2><p>Batch-wide targets · Pledged, not collected</p></div><div class="giving-meters">${causes.map(c=>meter(c,totals[c.id])).join('')}</div></section></header>
   ${causes.map((c,i)=>`<section class="giving-cause" id="${c.id}" aria-labelledby="giving-${c.id}">
     <div class="giving-image giving-image-${c.id}">${i===0?'<img src="/campus/arches.webp" alt="Brick arches on the IIM Ahmedabad campus">':'<img src="/fundraising/photos/animal-sanctuary-v1.webp" alt="Dogs gathered around a caretaker at Sharanya’s animal sanctuary" loading="lazy">'}<span>${i===0?'01 / Alma mater':'02 / Animal welfare'}</span></div>
     ${i===1?'<p class="giving-image-credit">Photo: Sharanya Earth Foundation</p>':''}
     <div class="giving-cause-grid"><div class="giving-story"><p class="giving-label">${c.name}</p><h2 id="giving-${c.id}">${c.title}</h2><p>${c.description}</p>
     ${i===0?`<dl class="giving-options">
-      <div><dt><a class="giving-source" href="https://endowment.iima.ac.in/areas-of-support-scholarships-and-awards/">Scholarship</a></dt><dd>Support need- and merit-based aid so financial barriers don’t stand between deserving students and IIMA. Indicative corpus: ₹1–2 crore.</dd></div>
+      <div><dt><a class="giving-source" href="https://endowment.iima.ac.in/areas-of-support-scholarships-and-awards/">Scholarship</a></dt><dd>Support need- and merit-based aid so financial barriers don’t stand between deserving students and IIMA.</dd></div>
       <div><dt><a class="giving-source" href="https://endowment.iima.ac.in/areas-of-support-research-chairs/">Research</a></dt><dd>Help faculty and scholars pursue research through initiatives such as research chairs and centres of excellence.</dd></div>
     </dl>
     <a class="giving-source" href="https://endowment.iima.ac.in/">About the IIMA Endowment Fund</a>`:
@@ -74,7 +71,7 @@ function fundraisingAdminPanel(rows,notice,inline){
   ${notice==='saved'?'<p class="giving-notice" role="status">Follow-up status updated.</p>':notice==='stale'?'<p class="giving-notice" role="status">That pledge changed. Review the list and try again.</p>':''}
   ${causes.map(c=>{const entries=rows.filter(row=>row.cause===c.id);return `<section class="giving-admin" aria-label="${c.name} pledges"><h2>${c.name}</h2><p>${entries.length} ${entries.length===1?'pledge':'pledges'} · ${rupees(entries.reduce((sum,row)=>sum+row.amount,0))} pledged</p>
   ${entries.length?`<ul>${entries.map(row=>`<li><div><strong><a href="/people/${row.member}">${e(row.name)}</a></strong><span>${e(row.email||'No email on file')}</span></div>
-    <div><strong>${rupees(row.amount)}</strong><span>${row.recognition==='credit'?'May be credited':'Anonymous to classmates'}${row.preference?' · '+e(preferenceLabel(row.preference)):''}</span></div>
+    <div><strong>${rupees(row.amount)}</strong><span>${row.recognition==='credit'?'May be credited':'Anonymous to classmates'}</span></div>
     <div><span>${row.contacted_at?'Contacted':'Needs follow-up'}</span><form method="post" action="/fundraising/admin">${inline?hidden('return','page'):''}${hidden('cause',c.id)}${hidden('member',row.member)}${hidden('revision',row.revision)}
     <button name="action" value="${row.contacted_at?'reopen':'contacted'}">${row.contacted_at?'Reopen follow-up':'Mark contacted'}</button></form></div></li>`).join('')}</ul>`:'<p>No pledges yet.</p>'}</section>`;}).join('')}</section>`;
 }
@@ -93,11 +90,11 @@ export async function fundraisingRoute({req,u,member,one,all,show,redirect,missi
       LEFT JOIN reminder_contacts c ON c.batchmate_id=p.member ORDER BY p.contacted_at IS NOT NULL,p.updated DESC,r.name`);
   if(path==='/fundraising/admin/pledges.xlsx'){
     if(post||!admin)return missing();
-    const rows=await all(`SELECT r.name,p.cause,p.amount,p.recognition,p.preference,p.contacted_at
+    const rows=await all(`SELECT r.name,p.cause,p.amount,p.recognition,p.contacted_at
       FROM fundraising_pledges p JOIN roster r ON r.id=p.member ORDER BY p.cause,r.name,p.member`);
-    const workbook=pledgeWorkbook([['Donor','Cause','Pledged amount (INR)','Recognition','IIMA preference','Follow-up'],
+    const workbook=pledgeWorkbook([['Donor','Cause','Pledged amount (INR)','Recognition','Follow-up'],
       ...rows.map(row=>[row.name,causes.find(c=>c.id===row.cause)?.name,row.amount,row.recognition==='credit'?'May be credited':'Anonymous to classmates',
-        row.cause==='iima'?preferenceLabel(row.preference):'',row.contacted_at?'Contacted':'Needs follow-up'])]);
+        row.contacted_at?'Contacted':'Needs follow-up'])]);
     return new Response(workbook,{headers:{
       'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       'Content-Disposition':'attachment; filename="section-dhoom-pledges.xlsx"',
@@ -107,7 +104,7 @@ export async function fundraisingRoute({req,u,member,one,all,show,redirect,missi
   if(path==='/fundraising'&&!post){
     const [totals,own,rows]=await Promise.all([
       all('SELECT cause,sum(amount) AS total,count(DISTINCT member) AS donors FROM fundraising_pledges GROUP BY cause'),
-      all('SELECT cause,amount,recognition,preference,revision FROM fundraising_pledges WHERE member=?',me),admin?adminRows():[]
+      all('SELECT cause,amount,recognition,revision FROM fundraising_pledges WHERE member=?',me),admin?adminRows():[]
     ]);
     return show('Giving back together',fundraisingPage({totals:Object.fromEntries(totals.map(row=>[row.cause,row])),
       own:Object.fromEntries(own.map(row=>[row.cause,row])),admin,notice:u.searchParams.get('result'),noticeCause:u.searchParams.get('cause'),adminRows:rows,adminNotice:u.searchParams.get('followup')}));
@@ -136,19 +133,18 @@ export async function fundraisingRoute({req,u,member,one,all,show,redirect,missi
     return redirect('/fundraising?result='+(row?'withdrawn':'stale')+'&cause='+cause+'#pledge-'+cause);
   }
   if(action!=='save')return new Response('Invalid form',{status:400});
-  const raw=f.get('amount'), amount=Number(raw), recognition=f.get('recognition'), preference=f.get('preference')??'';
-  if(typeof raw!=='string'||!/^\d{1,9}$/.test(raw)||amount<1||amount>100000000||!['anonymous','credit'].includes(recognition)||
-      !options.some(([key])=>key===preference)||(cause!=='iima'&&preference))
+  const raw=f.get('amount'), amount=Number(raw), recognition=f.get('recognition');
+  if(typeof raw!=='string'||!/^\d{1,9}$/.test(raw)||amount<1||amount>100000000||!['anonymous','credit'].includes(recognition))
     return redirect('/fundraising?result=invalid&cause='+cause+'#pledge-'+cause);
   const updated=Date.now(), revision=crypto.randomUUID();
   const row=rev?await one(`UPDATE fundraising_pledges SET
-    contacted_at=CASE WHEN amount<>? OR preference<>? THEN NULL ELSE contacted_at END,
-    contacted_by=CASE WHEN amount<>? OR preference<>? THEN NULL ELSE contacted_by END,
-    amount=?,recognition=?,preference=?,updated=?,revision=?
-    WHERE member=? AND cause=? AND revision=? RETURNING member`,amount,preference,amount,preference,
-    amount,recognition,preference,updated,revision,me,cause,rev):
+    contacted_at=CASE WHEN amount<>? THEN NULL ELSE contacted_at END,
+    contacted_by=CASE WHEN amount<>? THEN NULL ELSE contacted_by END,
+    amount=?,recognition=?,updated=?,revision=?
+    WHERE member=? AND cause=? AND revision=? RETURNING member`,amount,amount,
+    amount,recognition,updated,revision,me,cause,rev):
     await one(`INSERT INTO fundraising_pledges(member,cause,amount,recognition,preference,updated,revision)
-      VALUES (?,?,?,?,?,?,?) ON CONFLICT(member,cause) DO NOTHING RETURNING member`,me,cause,amount,recognition,preference,updated,revision);
+      VALUES (?,?,?,?,'',?,?) ON CONFLICT(member,cause) DO NOTHING RETURNING member`,me,cause,amount,recognition,updated,revision);
   return redirect('/fundraising?result='+(row?'saved':'stale')+'&cause='+cause+'#pledge-'+cause);
 }
 
@@ -159,15 +155,16 @@ export const fundraisingCSS=`
 .giving-page .giving-hero h1{font:650 clamp(2.35rem,6vw,4.45rem)/1.02 var(--serif);margin:.25rem 0 .75rem;letter-spacing:-.05em}
 .giving-hero p:not(.giving-label){max-width:55ch;font-size:1.06rem;margin:.4rem 0}.giving-next{color:var(--muted)}
 @media(min-width:900px){.giving-hero p:not(.giving-label){max-width:86ch}}
-.giving-progress{margin-bottom:1.6rem}.giving-progress-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:.35rem .7rem;margin-bottom:.6rem}
-.giving-progress-head h2,.giving-progress-head p{margin:0}.giving-progress-head p{font-size:.9rem;color:var(--muted)}
+.giving-progress{margin-top:1.4rem;padding-top:1rem;border-top:1px solid var(--line)}.giving-progress-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:.35rem .7rem;margin-bottom:.6rem}
+.giving-progress-head h2{margin:0}.giving-hero .giving-progress-head p:not(.giving-label){margin:0;font-size:.875rem;color:var(--muted)}
 .giving-meters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.7rem}
 .giving-meter{display:grid;gap:.35rem;min-width:0;border:1px solid var(--line);border-radius:14px;padding:clamp(.65rem,2vw,1.15rem);background:var(--paper)}
 .giving-meter:hover{border-color:var(--brick);color:var(--ink)}.giving-meter-name{font-weight:700;line-height:1.15}
 .giving-amount{display:block;line-height:1.2}.giving-amount strong{display:inline-block;font:700 clamp(1.05rem,3.1vw,1.85rem)/1.2 var(--serif)}
 .giving-amount small,.giving-meter-caption{color:var(--muted);font-size:.82rem}
 .giving-meter-caption{display:flex;justify-content:space-between;gap:.25rem}.giving-meter progress{width:100%;height:.52rem;border:none;appearance:none;overflow:hidden;border-radius:30px;background:var(--tint)}
-.giving-meter progress::-webkit-progress-bar{background:var(--tint)}.giving-meter progress::-webkit-progress-value{background:var(--brick-fired)}.giving-meter progress::-moz-progress-bar{background:var(--brick-fired)}
+.giving-meter progress::-webkit-progress-bar{background:var(--tint)}
+@media(max-width:355px){.giving-meters{grid-template-columns:1fr}.giving-meters .giving-meter-name{min-height:0}}.giving-meter progress::-webkit-progress-value{background:var(--brick-fired)}.giving-meter progress::-moz-progress-bar{background:var(--brick-fired)}
 .giving-cause,.giving-admin,.giving-committee{background:var(--paper);border:1px solid var(--line);border-radius:18px;margin-bottom:1.2rem;overflow:hidden}
 .giving-cause,.giving-pledge{scroll-margin-top:6rem}.giving-image{position:relative;height:clamp(135px,24vw,250px);overflow:hidden;display:grid;place-items:center;background:var(--brick-wash);color:var(--brick)}
 .giving-image img{width:100%;height:100%;min-height:0;object-fit:cover;object-position:50% 57%;border-radius:0}

@@ -12,7 +12,7 @@ async function setup(){
   const [owner,sujay,tahseen,otherAdmin,ordinary]=await Promise.all([44,240,251,1,2].map(n=>f.session(n,'a123'+n)));
   return {...f,owner,sujay,tahseen,otherAdmin,ordinary};
 }
-const values=(overrides={})=>({cause:'iima',amount:'5000',recognition:'anonymous',preference:'scholarship',revision:'',action:'save',...overrides});
+const values=(overrides={})=>({cause:'iima',amount:'5000',recognition:'anonymous',revision:'',action:'save',...overrides});
 const location=r=>r.headers.get('Location');
 const revision=(db,member=44,cause='iima')=>db.prepare('SELECT revision FROM fundraising_pledges WHERE member=? AND cause=?').get(member,cause)?.revision;
 
@@ -75,21 +75,24 @@ test('committee can see recognition and mark follow-up; changing pledge terms re
 });
 test('invalid or cross-origin pledges cannot enter production data',async()=>{
   const {call,owner,env,sqlite}=await setup();
-  for(const change of [{amount:'0'},{amount:'1.2'},{amount:'1e6'},{amount:'100000001'},{recognition:'hidden'},{cause:'sharanya'},{preference:'<script>'}]){
+  for(const change of [{amount:'0'},{amount:'1.2'},{amount:'1e6'},{amount:'100000001'},{recognition:'hidden'}]){
     assert.match(location(await call('/fundraising/pledge',owner,values(change))),/result=invalid/);
   }
+  assert.equal((await call("/fundraising/pledge",owner,values({cause:"unknown"}))).status,400);
   const {default:worker}=await import('../worker.mjs');
   const req=new Request('https://test.example/fundraising/pledge',{method:'POST',headers:{Cookie:owner,Origin:'https://different.example'},body:new URLSearchParams(values())});
   assert.equal((await worker.fetch(req,env)).status,403);
   assert.equal(sqlite.prepare('SELECT count(*) AS total FROM fundraising_pledges').get().total,0);
 });
 
-test('the IIMA choices are Scholarship and Research; unique donor counts include anonymous pledges per cause',async()=>{
+test('header shows pledge progress by cause; IIMA explains the Endowment Fund without asking for a preference',async()=>{
   const {call,owner,sujay,tahseen,sqlite}=await setup();
   const first=await call('/fundraising',owner);
   assert.doesNotMatch(first.headers.get('Content-Security-Policy'),/sharanyaearth\.org/);
   const html=await body(first);
-  assert.match(html,/<option value="research">Research<\/option>/);
+  assert.match(html,/<header class="giving-hero">(?:(?!<\/header>)[\s\S])*class="giving-meters"(?:(?!<\/header>)[\s\S])*₹1 crore target(?:(?!<\/header>)[\s\S])*₹25 lakh target/);
+  assert.match(html,/Founded by IIMA alumni/);
+  assert.doesNotMatch(html,/name="preference"|IIMA preference|Individual amounts aren’t displayed/);
   assert.doesNotMatch(html,/Seminar hall|Classroom infrastructure|before asking anyone to pay/);
   assert.equal((html.match(/0 donors/g)||[]).length,2);
   assert.match(html,/src="\/fundraising\/photos\/animal-sanctuary-v1\.webp"/);
@@ -97,14 +100,16 @@ test('the IIMA choices are Scholarship and Research; unique donor counts include
   assert.match(html,/sharanyaearth\.org\/jimmy-joy\//);
   assert.doesNotMatch((await call('/',owner)).headers.get('Content-Security-Policy'),/sharanyaearth\.org/);
   assert.match(location(await call('/fundraising/pledge',owner,values({preference:'research'}))),/result=saved/);
-  assert.match(location(await call('/fundraising/pledge',owner,values({preference:'classroom',revision:revision(sqlite)}))),/result=invalid/);
-  await call('/fundraising/pledge',owner,values({preference:'research',amount:'6000',revision:revision(sqlite)}));
+  assert.equal(sqlite.prepare('SELECT preference FROM fundraising_pledges').get().preference,'');
+  sqlite.exec("UPDATE fundraising_pledges SET preference='research'");
+  await call('/fundraising/pledge',owner,values({amount:'6000',revision:revision(sqlite)}));
+  assert.equal(sqlite.prepare('SELECT preference FROM fundraising_pledges').get().preference,'research');
   await call('/fundraising/pledge',sujay,values());
   await call('/fundraising/pledge',owner,values({cause:'sharanya',amount:'1000',preference:''}));
   const page=await body(await call('/fundraising',tahseen));
   assert.match(page,/href="#iima"[^]*?₹11,000[^]*?2 donors/);
   assert.match(page,/href="#sharanya"[^]*?₹1,000[^]*?1 donor</);
-  assert.match(await body(await call('/fundraising/admin',sujay)),/Anonymous to classmates · Research/);
+  assert.doesNotMatch(await body(await call('/fundraising/admin',sujay)),/Anonymous to classmates · Research/);
 });
 test('research migration preserves legacy preferences, amount, recognition and follow-up',async()=>{
   const {readFileSync}=await import('node:fs');
@@ -164,6 +169,7 @@ test('inline admin panel and Excel report contain pledges only, for the three na
     assert.match(file,/Arun Devanathan/);
     assert.match(file,/<c r="C[2-9]"><v>78654<\/v>/);
     assert.match(file,/Sharanya Earth Foundation/);
+    assert.doesNotMatch(file,/IIMA preference/);
     assert.doesNotMatch(file,/owner@example\.test|committee@example\.test/);
   }
   const rev=revision(sqlite);
