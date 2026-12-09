@@ -219,6 +219,9 @@ async function route(req, env, record, setViewer, ctx) {
     const landing=String(target||'').split(/[?#]/,1)[0];
     if(landing==='/tnite')return {title:'T-NITE Wars',description:'Four sections. One stage. Twenty years later, the rivalry is back.',
       url:'https://iima-class-of-2006.in/tnite'};
+    if(landing==='/fundraising')return {title:'Giving Back Together | IIMA Class of 2006',
+      description:'Two causes, one batch: support IIMA scholarships and research, or Sharanya Earth Foundation’s proposed animal prosthetics lab.',
+      url:'https://iima-class-of-2006.in/fundraising'};
     if(landing!=='/lsd')return undefined;
     const open=await one(`SELECT 1 WHERE EXISTS(SELECT 1 FROM literary_access WHERE id=1 AND audience='members')
       AND EXISTS(SELECT 1 FROM literary_articles WHERE published=1)`);
