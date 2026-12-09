@@ -23,7 +23,7 @@ function meter(c,{total=0,donors=0}={}){
   return `<a class="giving-meter" href="#${c.id}"><span class="giving-meter-name">${c.name}</span><span class="giving-amount"><strong>${rupees(total)}</strong> <small>pledged · ${targetLabel(c.id)} target</small></span><progress aria-label="${c.name} pledge progress" value="${fraction}" max="100"></progress><span class="giving-meter-caption">${fraction}% of goal pledged</span><span class="giving-donors">${donors} ${donors===1?'donor':'donors'}</span></a>`;
 }
 function pledgeForm(c, own, notice){
-  const credit=own?.recognition==='credit';
+  const credit=!own||own.recognition==='credit';
   return `<div class="giving-pledge" id="pledge-${c.id}"><h3>${own?'Your pledge for '+e(c.name)+': '+rupees(own.amount):'Make a pledge for '+e(c.name)}</h3>
     ${notice?`<p class="giving-notice" role="status">${notice}</p>`: ''}
     <p>${own?'You can update or withdraw your pledge here.':'Register the amount you’d like to give.'}</p>

@@ -207,3 +207,15 @@ test('an ordinary classmate can save and withdraw their own pledge without seein
   assert.match(location(await call('/fundraising/pledge',ordinary,values({action:'withdraw',revision:revision(sqlite,2)}))),/result=withdrawn/);
   assert.equal(sqlite.prepare('SELECT member FROM fundraising_pledges').get().member,44);
 });
+
+test('new pledges default to name credit, and saved anonymous choices stay selected',async()=>{
+  const {call,ordinary}=await setup();
+  const selected=(html,cause)=>html.match(new RegExp('id="pledge-'+cause+'"[\\s\\S]*?<input type="radio" name="recognition" value="(anonymous|credit)" checked>'))?.[1];
+  const opening=await body(await call('/fundraising',ordinary));
+  assert.equal(selected(opening,'iima'),'credit');
+  assert.equal(selected(opening,'sharanya'),'credit');
+  assert.match(location(await call('/fundraising/pledge',ordinary,values({recognition:'anonymous'}))),/result=saved/);
+  const saved=await body(await call('/fundraising',ordinary));
+  assert.equal(selected(saved,'iima'),'anonymous');
+  assert.equal(selected(saved,'sharanya'),'credit');
+});
