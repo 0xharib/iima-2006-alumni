@@ -29,7 +29,7 @@ test('fundraising page and all mutations are limited to the three named members;
   }
   for(const cookie of [owner,sujay,tahseen]){
     const page=await body(await call('/fundraising',cookie));
-    assert.doesNotMatch(page,/Pledged, not collected/);
+    assert.doesNotMatch(page,/Pledged, not collected|No payment is taken here|Both options count toward the group total/);
     assert.match(page,/<h3>Make a pledge for IIM Ahmedabad<\/h3>/);
     assert.match(page,/<h3>Make a pledge for Sharanya Earth Foundation<\/h3>/);
     assert.match(page,/pledged · ₹1 crore target/);

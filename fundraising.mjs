@@ -26,13 +26,13 @@ function pledgeForm(c, own, notice){
   const credit=own?.recognition==='credit';
   return `<div class="giving-pledge" id="pledge-${c.id}"><h3>${own?'Your pledge for '+e(c.name)+': '+rupees(own.amount):'Make a pledge for '+e(c.name)}</h3>
     ${notice?`<p class="giving-notice" role="status">${notice}</p>`: ''}
-    <p>${own?'You can update or withdraw your pledge here.':'Register the amount you’d like to give. No payment is taken here.'}</p>
+    <p>${own?'You can update or withdraw your pledge here.':'Register the amount you’d like to give.'}</p>
     <form action="/fundraising/pledge" method="post">
     ${hidden('cause',c.id)}${hidden('revision',own?.revision)}
     <label>Amount in ₹ <input name="amount" type="number" inputmode="numeric" min="1" step="1" max="100000000" placeholder="e.g. 5000" value="${own?.amount??''}" required></label>
     <fieldset class="giving-choice"><legend>Recognition</legend><div class="giving-choice-options"><label><input type="radio" name="recognition" value="anonymous"${credit?'':' checked'}> Keep my pledge anonymous to classmates</label>
     <label><input type="radio" name="recognition" value="credit"${credit?' checked':''}> I’m happy to be credited by name</label></div></fieldset>
-    <p class="giving-privacy">Both options count toward the group total. The fundraising admins (Arun, Tahseen and Sujay) can see and download your name and amount to follow up.</p>
+    <p class="giving-privacy">The fundraising admins (Arun, Tahseen and Sujay) can see and download your name and amount to follow up.</p>
     <button name="action" value="save">${own?'Update pledge':'Save pledge'}</button>
     </form>
     ${own?`<details class="giving-withdraw"><summary>Withdraw pledge</summary><form action="/fundraising/pledge" method="post">${hidden('cause',c.id)}${hidden('revision',own.revision)}<button name="action" value="withdraw">Confirm withdrawal</button></form></details>`:''}
