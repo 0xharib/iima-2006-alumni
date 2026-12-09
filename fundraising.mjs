@@ -24,7 +24,7 @@ function meter(c,{total=0,donors=0}={}){
 }
 function pledgeForm(c, own, notice){
   const credit=own?.recognition==='credit';
-  return `<div class="giving-pledge" id="pledge-${c.id}"><h3>${own?'Your pledge: '+rupees(own.amount):'Make a pledge'}</h3>
+  return `<div class="giving-pledge" id="pledge-${c.id}"><h3>${own?'Your pledge for '+e(c.name)+': '+rupees(own.amount):'Make a pledge for '+e(c.name)}</h3>
     ${notice?`<p class="giving-notice" role="status">${notice}</p>`: ''}
     <p>${own?'You can update or withdraw your pledge here.':'Register the amount you’d like to give. No payment is taken here.'}</p>
     <form action="/fundraising/pledge" method="post">

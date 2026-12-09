@@ -26,5 +26,5 @@ test('Giving Back share metadata is fixed and never exposes pilot content or wid
   const member=await session(2,'bbe2'),pilot=await session(44,'bbe44');
   assert.equal((await call('/fundraising',member)).status,404);
   assert.match(await body(await call('/fundraising/admin',pilot)),/Download Excel/);
-  assert.match(await body(await call('/fundraising',pilot)),/Your pledge: ₹8,76,543/);
+  assert.match(await body(await call('/fundraising',pilot)),/Your pledge for IIM Ahmedabad: ₹8,76,543/);
 });

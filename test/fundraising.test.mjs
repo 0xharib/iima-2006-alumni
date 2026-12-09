@@ -30,6 +30,8 @@ test('fundraising page and all mutations are limited to the three named members;
   for(const cookie of [owner,sujay,tahseen]){
     const page=await body(await call('/fundraising',cookie));
     assert.doesNotMatch(page,/Pledged, not collected/);
+    assert.match(page,/<h3>Make a pledge for IIM Ahmedabad<\/h3>/);
+    assert.match(page,/<h3>Make a pledge for Sharanya Earth Foundation<\/h3>/);
     assert.match(page,/pledged · ₹1 crore target/);
     assert.match(page,/₹1 crore target/);assert.match(page,/₹25 lakh target/);
     assert.match(await body(await call('/',cookie)),/class="giving-teaser" href="\/fundraising"/);
@@ -56,8 +58,8 @@ test('signed-in members can pledge both causes, edit and withdraw; amounts sum p
   assert.match(location(await call('/fundraising/pledge',owner,values({revision:first,action:'withdraw'}))),/result=stale/);
   assert.match(location(await call('/fundraising/pledge',owner,values({revision:revision(sqlite),action:'withdraw'}))),/result=withdrawn/);
   const remaining=await body(await call('/fundraising',owner));
-  assert.match(remaining,/₹16,000/);assert.match(remaining,/Your pledge: ₹2,000/);
-  assert.doesNotMatch(remaining,/Your pledge: ₹8,000/);
+  assert.match(remaining,/₹16,000/);assert.match(remaining,/Your pledge for Sharanya Earth Foundation: ₹2,000/);
+  assert.doesNotMatch(remaining,/Your pledge for IIM Ahmedabad: ₹8,000/);
 });
 test('committee can see recognition and mark follow-up; changing pledge terms reopens it but changing recognition alone does not',async()=>{
   const {call,owner,sujay,tahseen,sqlite}=await setup();
