@@ -97,7 +97,9 @@ test('header shows pledge progress by cause; IIMA explains the Endowment Fund wi
   const html=await body(first);
   assert.match(html,/<header class="giving-hero">(?:(?!<\/header>)[\s\S])*class="giving-meters"(?:(?!<\/header>)[\s\S])*₹1 crore target(?:(?!<\/header>)[\s\S])*₹25 lakh target/);
   assert.match(html,/collective commitment of ₹100 crore/);
-  assert.match(html,/The PGP ’74 batch/);
+  assert.match(html,/The Class of 2001 set up a scholarship fund/);
+  assert.match(html,/₹1\.4 crore in the first phase/);
+  assert.match(html,/donation-campaigns\/pgp-2001\//);
   const sources=[...html.matchAll(/<a class="giving-source"[^>]*>/g)].map(m=>m[0]);
   assert.equal(sources.length,4);
   assert.ok(sources.every(link=>link.includes('target="_blank"')&&link.includes('rel="noopener noreferrer"')));
