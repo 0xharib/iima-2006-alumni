@@ -20,7 +20,7 @@ const hidden=(name,value)=>`<input type="hidden" name="${name}" value="${e(value
 export const fundraisingTeaser=()=>`<a class="giving-teaser" href="/fundraising"><span class="giving-mark" aria-hidden="true"><svg width="23" height="23" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21 3.6 12.6A5.45 5.45 0 0 1 11.3 5l.7.7.7-.7a5.45 5.45 0 0 1 7.7 7.6Z"/></svg></span><div><h2>Let’s give back together</h2><p>Give back to IIMA or help rescued animals get moving again.</p></div><span class="giving-teaser-cta">Make a pledge <span aria-hidden="true">&rsaquo;</span></span></a>`;
 function meter(c,{total=0,donors=0}={}){
   const fraction=Math.min(100,Math.floor(total*100/c.target));
-  return `<a class="giving-meter" href="#${c.id}"><span class="giving-meter-name">${c.name}</span><span class="giving-amount"><strong>${rupees(total)}</strong> <small>pledged · ${targetLabel(c.id)} target</small></span><progress aria-label="${c.name} pledge progress" value="${fraction}" max="100"></progress><span class="giving-meter-caption">${fraction}% of goal pledged</span><span class="giving-donors">${donors} ${donors===1?'donor':'donors'}</span></a>`;
+  return `<a class="giving-meter" href="#${c.id}"><span class="giving-meter-name">${c.name}</span><span class="giving-amount${total>=10_000_000?' giving-amount-large':''}"><strong>${rupees(total)}</strong> <small>pledged</small></span><small class="giving-target">${targetLabel(c.id)} target</small><progress aria-label="${c.name} pledge progress" value="${fraction}" max="100"></progress><span class="giving-meter-caption">${fraction}% of goal pledged</span><span class="giving-donors">${donors} ${donors===1?'donor':'donors'}</span></a>`;
 }
 function pledgeForm(c, own, notice){
   const credit=!own||own.recognition==='credit';
@@ -156,8 +156,8 @@ export const fundraisingCSS=`
 .giving-meters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.7rem}
 .giving-meter{display:grid;gap:.35rem;min-width:0;border:1px solid var(--line);border-radius:14px;padding:clamp(.65rem,2vw,1.15rem);background:var(--paper)}
 .giving-meter:hover{border-color:var(--brick);color:var(--ink)}.giving-meter-name{font-weight:700;line-height:1.15}
-.giving-amount{display:block;line-height:1.2}.giving-amount strong{display:inline-block;font:700 clamp(1.05rem,3.1vw,1.85rem)/1.2 var(--serif)}
-.giving-amount small,.giving-meter-caption{color:var(--muted);font-size:.82rem}
+.giving-amount{display:flex;align-items:baseline;gap:.25rem;white-space:nowrap;line-height:1.2}.giving-amount strong{display:inline-block;font:700 clamp(1.05rem,3.1vw,1.85rem)/1.2 var(--serif)}
+.giving-amount small,.giving-target,.giving-meter-caption{color:var(--muted);font-size:.82rem}
 .giving-meter-caption{display:flex;justify-content:space-between;gap:.25rem}.giving-meter progress{width:100%;height:.52rem;border:none;appearance:none;overflow:hidden;border-radius:30px;background:var(--tint)}
 .giving-meter progress::-webkit-progress-bar{background:var(--tint)}
 @media(max-width:355px){.giving-meters{grid-template-columns:1fr}.giving-meters .giving-meter-name{min-height:0}}.giving-meter progress::-webkit-progress-value{background:var(--brick-fired)}.giving-meter progress::-moz-progress-bar{background:var(--brick-fired)}
@@ -198,6 +198,6 @@ export const fundraisingCSS=`
 .giving-teaser:hover{border-color:var(--brick);color:var(--ink)}.giving-teaser p,.giving-teaser h2{margin:.15rem 0}.giving-teaser p{line-height:1.4}.giving-teaser h2{font:650 clamp(1.35rem,4vw,2rem)/1.08 var(--serif)}
 .giving-teaser-cta{justify-self:start;border-radius:999px;padding:.43rem .85rem;background:var(--brick);color:var(--on-brick);font-size:.89rem;font-weight:700;white-space:nowrap}
 .giving-mark{display:grid;place-items:center;width:2.8rem;height:2.8rem;border-radius:50%;background:var(--brick-wash);color:var(--brick);font-size:1.6rem}
-@media(max-width:680px){.giving-cause-grid{grid-template-columns:1fr}.giving-amount small{display:block}.giving-meter-name{min-height:2.3em}.giving-teaser{gap:.55rem .7rem;grid-template-columns:auto minmax(0,1fr)}.giving-teaser-cta{grid-column:2}}
+@media(max-width:680px){.giving-cause-grid{grid-template-columns:1fr}.giving-amount small{font-size:.74rem}.giving-amount-large strong{font-size:clamp(.83rem,2.5vw,1.05rem)}.giving-meter-name{min-height:2.3em}.giving-teaser{gap:.55rem .7rem;grid-template-columns:auto minmax(0,1fr)}.giving-teaser-cta{grid-column:2}}
 @media(max-width:480px){.giving-admin li{grid-template-columns:1fr 1fr}.giving-admin li>div:last-child{grid-column:1/-1}}
 `;

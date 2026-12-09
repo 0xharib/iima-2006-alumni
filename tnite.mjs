@@ -160,10 +160,10 @@ function rulesNotes(config){
   const bonus=lines.length&&/^bonus points:?$/i.test(lines[0]);
   const parts=(bonus?lines.slice(1):lines).map(line=>line.replace(/^[•*–-]\s+/,''));
   const asList=text=>String(text).split(/\r?\n/).map(x=>x.trim()).filter(Boolean).map(x=>`<p>${e(x)}</p>`).join('');
-  return `<section class="tn-rulebook" id="tn-rules"><header><p class="tn-label">02 / The fine print</p><h2>Rules of engagement.</h2><p>Twenty years older. Still absolutely capable of arguing about bonus points.</p></header>
+  return `<section class="tn-rulebook" id="tn-rules"><header><p class="tn-label">01 / The fine print</p><h2>Rules of engagement.</h2><p>Twenty years older. Still absolutely capable of arguing about bonus points.</p></header>
     <div class="tn-rules-grid">
     ${parts.length?`<article class="tn-rule-card"><h3>${bonus?'Bonus points':'Ground rules'}</h3><ul>${parts.map(p=>`<li>${e(p)}</li>`).join('')}</ul></article>`:''}
-    <article class="tn-rule-card"><h3>Pick your role</h3><p>In Jaipur? Volunteer for the stage or backstage. Not coming? Back your section from outside. Excellent for those who prefer heckling from a safe distance.</p><p>Outside support counts on the participation board, not as an act.</p></article>
+    <article class="tn-rule-card"><h3>Pick your role</h3><p>Perform on stage, help backstage, or back your section from outside if you can’t make Jaipur. Excellent for those who prefer heckling from a safe distance.</p><p>Outside support counts on the participation board, not as an act.</p></article>
     ${config.schedule?`<article class="tn-rule-card"><h3>Schedule</h3>${asList(config.schedule)}</article>`:''}
     ${config.showScore&&config.scoring?`<article class="tn-rule-card"><h3>Scoring</h3>${asList(config.scoring)}</article>`:''}
     </div></section>`;
@@ -183,21 +183,23 @@ function volunteer({own,attending,config,preview,family,selection,note,notice,pr
     <h4>Your signup is saved</h4><ul>${people.filter(p=>p[4]).map(([key,label])=>`<li><strong>${e(label)}</strong>${selection.ideas?.[key]?` <span>${e(selection.ideas[key])}</span>`:''}</li>`).join('')}</ul>
     ${note?`<p><strong>Note for your section lead</strong><br><span>${e(note)}</span></p>`:''}
   </div>`:'';
-  return `<section class="tn-volunteer" id="tn-volunteer"><div><p class="tn-label">03 / The call-up</p><h3>Get in on it.</h3>
-  <p>${outside?`Can’t make Jaipur? Section ${own} could still use your moral support.`:own?`Section ${own} is your corner. Bring yourself, bring the family. No act idea needed.`:'Bring yourself, bring the family. No act idea needed.'}</p>
-  <p>${active?'Every volunteer counts for their section as soon as they sign up. Your section lead can help you find a role.':outside?'No flight, no rehearsals, just one show of moral support for your section.':!attending?'Outside support isn’t open for this account yet.':!own?'A section must be assigned before you can sign up.':'Sign-ups aren’t open yet.'}</p>
+  return `<section class="tn-volunteer" id="tn-volunteer"><div><p class="tn-label">02 / The call-up</p><h3>${active?'Bring a talent to T-NITE.':outside?'Back your section.':'Get in on it.'}</h3>
+  ${active?`<p>Give your spouse or kids a moment on stage. A song, a dance, a magic trick or a quick family skit is plenty. Solo, together, or with the rest of Section ${e(own)}.</p>
+  <p class="tn-family-nudge"><strong>A rough idea is enough.</strong> Your section lead can help you fit it into the show. Backstage help is welcome too.</p>`
+  :outside?`<p>Can’t make Jaipur? Section ${e(own)} could still use your moral support. No flight, no rehearsals.</p>`
+  :`<p>${!attending?'Outside support isn’t open for this account yet.':!own?'A section must be assigned before you can sign up.':'Sign-ups aren’t open yet.'}</p>`}
   ${notice?`<p role="status" class="tn-notice">${e(notice)} <a href="#tn-standings">See the updated board ↑</a></p>`:''}</div>
   ${active?`<div class="tn-signup">${summary}${saved?'<details class="tn-edit-signup"><summary>Edit signup</summary>':''}<form action="${simulationUI?'/tnite/preview':'/tnite/volunteer'}#tn-volunteer" method="${simulationUI?'get':'post'}">
     ${simulationUI?(previewFields||'')+field('try','1'):''}
-    <fieldset><legend>Who’s in?</legend><div class="tn-picks">
+    <fieldset><legend>Who’s in?</legend><p class="tn-pick-hint">Sign up yourself, your spouse, your kids, or any combination.</p><div class="tn-picks">
     ${people.map(([k,label,fieldName,value,checked])=>`<div class="tn-vol-option">
       <input id="tn-pick-${k}" type="checkbox" name="${fieldName}" value="${value}" ${checked?'checked':''}>
-      <label for="tn-pick-${k}">${e(label)}</label>${simulationUI?'':`<label class="tn-talent" for="tn-talent-${k}">Idea or talent <small>optional</small><input id="tn-talent-${k}" name="idea_${k}" maxlength="180" value="${e(selection.ideas?.[k]||'')}" placeholder="Dance, a dorm story, backstage help…"></label>`}
+      <label for="tn-pick-${k}">${e(label)}</label>${simulationUI?'':`<label class="tn-talent" for="tn-talent-${k}">Idea or talent <small>optional</small><input id="tn-talent-${k}" name="idea_${k}" maxlength="180" value="${e(selection.ideas?.[k]||'')}" placeholder="${k==='self'?'Emcee, a dorm story, backstage help…':k==='spouse'?'A song, dance or family duet…':'A tune, dance or magic trick…'}"></label>`}
     </div>`).join('')}</div></fieldset>
     ${simulationUI?'<p class="tn-form-note">Try it here without signing anyone up. Family options in this preview are examples.</p>':
     `<details class="tn-extra-note" ${note?'open':''}><summary>${note?'Edit your note for your section lead':'Add a note for your section lead'} <small>(optional)</small></summary>
     <label class="tn-note" for="tn-family-note">Anything else?<textarea id="tn-family-note" name="note" rows="2" maxlength="300" placeholder="Anything your section lead should know?">${e(note||'')}</textarea></label></details>`}
-    <div class="tn-form-actions"><button class="tn-join" name="action" value="save">${simulationUI?'Try sign-up':picked?'Update our sign-up':'Count us in'}</button>
+    <div class="tn-form-actions"><button class="tn-join" name="action" value="save">${simulationUI?'Try sign-up':picked?'Update our sign-up':'Save our signup'}</button>
     ${picked?`<button class="tn-remove" name="action" value="clear">${simulationUI?'Reset example':'Withdraw our sign-up'}</button>`:''}</div>
     ${simulationUI?'':'<p class="tn-form-note">Other attendees see counts only. Your section leaders and T-NITE admins can see signup details. <a href="/reunion#reunion-details">Edit your family details</a>.</p>'}
   </form>${saved?'</details>':''}</div>`:outside?`<form class="tn-signup tn-support-form" action="${simulationUI?'/tnite/preview':'/tnite/support'}#tn-volunteer" method="${simulationUI?'get':'post'}">
@@ -310,18 +312,18 @@ export function invitation(sections,own,attending,standalone,config,preview=fals
   return `<section class="tn-war" id="t-nite-wars" aria-labelledby="tn-title">
     <header class="tn-hero"><div class="tn-over"><span>IIMA · Class of ’06</span><span>Jaipur / 20-year reunion</span></div>
     <div class="tn-bill"><div><p class="tn-label">Four sections. One stage.</p><${heading} id="tn-title">T-NITE WARS<br><em>ARE BACK.</em></${heading}>
-    <p class="tn-lede">Remember how seriously we took this? Good. A, B, C and D are back on the same stage. This time, the kids and spouses get to pick up the rivalry.</p>
-    <nav class="tn-actions" aria-label="On this page"><a class="tn-hero-btn tn-hero-primary" href="#tn-volunteer">${canJoin?'Count me in':canSupport?'Back my section':'Sign-up info'}</a><a class="tn-hero-btn" href="#tn-standings">Leaderboards</a>${photos.length?'<a class="tn-hero-btn" href="#tn-archive">Old photos</a>':''}</nav></div>
+    <p class="tn-lede">A, B, C and D are back on the same stage. <strong>Spouses and kids, the mic is yours too.</strong> Bring a song, a dance, a magic trick, or whatever makes your family cheer.</p>
+    <nav class="tn-actions" aria-label="On this page"><a class="tn-hero-btn tn-hero-primary" href="#tn-volunteer">${canJoin?(total(formState.selection||zero)>0&&!preview?'My signup':'Sign up'):canSupport?'Back my section':'Sign-up info'}</a><a class="tn-hero-btn" href="#tn-standings">Leaderboards</a>${photos.length?'<a class="tn-hero-btn" href="#tn-archive">Old photos</a>':''}</nav></div>
     ${archiveFrame(config.heroPhoto,true)||'<div class="tn-stub" aria-hidden="true"><span>ADMIT<br>ALL FOUR</span><small>SECTION WARS / IIMA / ’06</small></div>'}</div>
     <div class="tn-chants" aria-hidden="true"><span>SECTION A</span><span>★</span><span>SECTION B</span><span>★</span><span>SECTION C</span><span>★</span><span>SECTION D</span></div></header>
-    <div class="tn-paper" id="tn-standings"><p class="tn-label">01 / The scoreboards</p><h2>Who’s bringing the noise?</h2>
+    ${rulesNotes(config)}
+    ${volunteer({own,attending,config,preview,family:zero,selection:zero,...formState})}
+    <div class="tn-paper" id="tn-standings"><p class="tn-label">03 / The scoreboards</p><h2>Who’s bringing the noise?</h2>
     <p>Six races. Six chances for a different section to get insufferable. Tap a section to see the breakdown.</p>
     ${formState.sample?'<p class="tn-sample">Staging example · fictional counts</p>':''}
     <div class="tn-boards">${board(sections,'attendance','01 / WHO’S COMING','Jaipur Roll Call')}${board(sections,'volunteers','02 / WHO’S IN','T-NITE Roll Call')}</div>
     <div class="tn-race-intro"><h3>More ways to win</h3><p>The four races below rank sections by the share of each group taking part. Outside support is out of alumni not RSVP’d yes.</p><p class="tn-swipe-hint">Swipe for the next race ›</p></div>
     <div class="tn-race-deck" tabindex="0" role="region" aria-label="Four separate participation leaderboards">${races.map(r=>raceBoard(sections,r)).join('')}</div></div>
-    ${rulesNotes(config)}
-    ${volunteer({own,attending,config,preview,family:zero,selection:zero,...formState})}
     <div class="tn-paper tn-sections" id="tn-sections"><p class="tn-label">04 / The section captains</p><h2>Know Your Leaders</h2><div class="tn-teams">${cards}</div>
     ${acts?`<section class="tn-lineup"><h3>On the bill</h3><ul class="tn-program">${acts}</ul></section>`:''}</div>
     ${photos.length?`<section id="tn-archive" class="tn-archive tn-archive-collection"><div><p class="tn-label">From the Memories archive</p><h3>Look what we found.</h3><p>Before the rematch, a look back at the original section wars. Tap a photo to open its album or memory.</p></div><div class="tn-archive-grid">${photos.map(p=>archiveFrame(p)).join('')}</div></section>`:''}

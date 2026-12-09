@@ -99,4 +99,10 @@ export const tnCSS=`
 .tn-board .tn-board-preview-body ul{list-style:disc;padding-inline-start:1.1rem}
 .tn-board .tn-board-preview-body li,.tn-board .tn-board-preview-body li:first-child{display:list-item;margin:0;padding:.1rem 0;border:0}
 
+
+
+.tn-war .tn-volunteer{align-items:start}
+.tn-war p.tn-family-nudge{background:var(--paper);padding:.65rem .75rem;border-inline-start:3px solid var(--brick);border-radius:0 7px 7px 0}
+.tn-war .tn-signup p.tn-pick-hint{color:var(--muted);font-size:.88rem;margin:0 0 .55rem}
+
 `;

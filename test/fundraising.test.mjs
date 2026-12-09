@@ -35,7 +35,7 @@ test('fundraising is listed for signed-in classmates; only the three named admin
     assert.doesNotMatch(page,/Pledged, not collected|No payment is taken here|Both options count toward the group total/);
     assert.match(page,/<h3>Make a pledge for IIM Ahmedabad<\/h3>/);
     assert.match(page,/<h3>Make a pledge for Sharanya Earth Foundation<\/h3>/);
-    assert.match(page,/pledged · ₹1 crore target/);
+    assert.match(page,/<span class="giving-amount"><strong>₹0<\/strong> <small>pledged<\/small><\/span><small class="giving-target">₹1 crore target<\/small>/);
     assert.match(page,/Sujay and Tahseen will use these details to follow up/);
     assert.doesNotMatch(page,/Arun, Tahseen and Sujay/);
     assert.match(page,/₹1 crore target/);assert.match(page,/₹25 lakh target/);

@@ -20,7 +20,12 @@ test('volunteer households count people, not acts, and can edit or withdraw',asy
   const {sqlite,session,call,live}=setup();
   const [owner,lead,other,admin]=await Promise.all([2,3,4,1].map(i=>session(i,'aaa'+i)));
   const first=await body(await call('/tnite',owner));
-  assert.match(first,/Count me in/);
+  assert.match(first,/href="#tn-volunteer">Sign up<\/a>/);
+  assert.match(first,/Spouses and kids, the mic is yours too/);
+  assert.match(first,/Sign up yourself, your spouse, your kids, or any combination/);
+  assert.match(first,/A tune, dance or magic trick/);
+  assert.ok(first.indexOf('id="tn-rules"') < first.indexOf('id="tn-volunteer"'));
+  assert.ok(first.indexOf('id="tn-volunteer"') < first.indexOf('id="tn-standings"'));
   assert.match(first,/Alumni choir/);
   assert.doesNotMatch(first,/act proposals?|Looking for another dancer/);
   row(first,'attendance','A',5); row(first,'attendance','B',3);
@@ -105,7 +110,7 @@ test('organizer pilot advertises on their homepage only, finds eligible archive 
     assert.match(html,/\/media\/portrait\/3\?w=256/);assert.match(html,/Co-lead/);
     assert.match(html,/\/media\/post\/newTnite\?w=768/);assert.match(html,/\/media\/post\/oldTnite\?w=480/);
     assert.doesNotMatch(html,/noTnite|otherPhoto/);
-    assert.match(html,/action="\/tnite\/volunteer#tn-volunteer" method="post"/);assert.match(html,/Count us in/);
+    assert.match(html,/action="\/tnite\/volunteer#tn-volunteer" method="post"/);assert.match(html,/Save our signup/);
     const nav=html.match(/<nav class="tn-actions"[^>]*>(.*?)<\/nav>/)?.[1];
     assert.equal((nav?.match(/class="tn-hero-btn/g)||[]).length,3);
     if(cookie===reviewers[0]){
