@@ -3,8 +3,8 @@ const destinations=[['/','Home','⌂'],['/memories','Memories','▧'],['/people'
 const secondary=[['/photos-of-you','Photos of you'],['/remembering-sachin','In Memoriam · Sachin'],['/wa/','WhatsApp Insights']];
 const paths={Home:'M3 10 12 3l9 7v11h-6v-7H9v7H3z',Memories:'M3 4h18v16H3z M3 16l6-6 5 5 3-3 4 4 M16 8h.1',Classmates:'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M22 21v-2a4 4 0 0 0-4-4 M16 3a4 4 0 0 1 0 8',Reunion:'M3 5h18v16H3z M3 10h18 M7 3v4 M17 3v4',More:'M3 6h18 M3 12h18 M3 18h18'};
 const icon=label=>`<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[label]}"/></svg>`;
-const featured=({lsd=false,tnite=false}={})=>[
-  ...(lsd?[['/lsd','LSD']]:[]),...(tnite?[['/tnite','T-NITE Wars']]:[])
+const featured=({lsd=false,tnite=false,fundraising=false}={})=>[
+  ...(lsd?[['/lsd','LSD']]:[]),...(tnite?[['/tnite','T-NITE Wars']]:[]),...(fundraising?[['/fundraising','Giving Back']]:[])
 ];
 const currentPage=(href,current)=>href===current?' aria-current="page"':'';
 const links=(current,mobile=false)=>destinations.map(([href,label])=>`<a href="${href}"${currentPage(href,current)}>${mobile?icon(label)+'<span>'+label+'</span>':label}</a>`).join('');

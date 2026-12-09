@@ -1,3 +1,4 @@
+import {fundraisingAccess,fundraisingRoute,fundraisingTeaser} from './fundraising.mjs';
 import {memorySearchPredicate,memorySearchArgs} from './memory-search.mjs';
 import {serveMemoryVideo} from './memory-video.mjs';
 import {literaryMemorySearch,literaryMemoryPickerScript} from './lsd-memory-picker.mjs';
@@ -108,7 +109,7 @@ export default {
       if (!response.headers.has('Referrer-Policy')) response.headers.set('Referrer-Policy','strict-origin');
       if (!response.headers.has('Content-Security-Policy')) response.headers.set('Content-Security-Policy',"default-src 'none'; img-src 'self' blob: https://archives.iima.ac.in; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
       return response;
-    } catch (error) { if (env.DIAGNOSTICS === 'true' || /^\/compose(?:\/|$)/.test(new URL(req.url).pathname)) console.error('Request failed',new URL(req.url).pathname,error.name,error.message);
+    } catch (error) { if (env.DIAGNOSTICS === 'true' || /^\/compose(?:\/|$)/.test(new URL(request.url).pathname)) console.error('Request failed',new URL(request.url).pathname,error.name,error.message);
       return new Response('The site could not complete that request. Please try again.', {status:500});
     }
   }
@@ -209,7 +210,7 @@ async function route(req, env, record, setViewer, ctx) {
   const loadFeatureNav=()=>featureNav ||= Promise.all([
     one(`SELECT 1 AS ready FROM literary_articles a WHERE ${literaryVisible} LIMIT 1`,member.id),
     loadTniteState()
-  ]).then(([literary,state])=>({lsd:!!literary,tnite:!!(publishedTnite(state)||state?.can_review)}));
+  ]).then(([literary,state])=>({lsd:!!literary,tnite:!!(publishedTnite(state)||state?.can_review),fundraising:fundraisingAccess(member.id)}));
   // Page chrome (header avatar and unread count) is loaded only when an HTML page is rendered for a
   // signed-in GET. JSON panels, fragments and action endpoints never pay for it.
   const shareFor=async target=>{
@@ -350,6 +351,9 @@ async function route(req, env, record, setViewer, ctx) {
   if (!member) return redirect('/signin?next='+encode(path+u.search));
   const me = member.id;
   if(isMemorial(member.name)) return new Response('This is a memorial profile.',{status:403});
+  if(path==='/fundraising'||path.startsWith('/fundraising/'))
+    return fundraisingRoute({req,u,member,one,all,show:(title,body)=>renderPage(title,body,member,{home:true,active:'/fundraising'}),redirect,missing});
+
   if(path==='/remembering-sachin' && !post){
     const row=await one("SELECT id FROM roster WHERE lower(trim(name))='sachin kumar suman'");
     return row?redirect('/people/'+row.id):missing();
@@ -1003,7 +1007,7 @@ async function route(req, env, record, setViewer, ctx) {
   }
   if (path==='/') {
     const [{rows,next},meet,unlock,fresh,features] = await Promise.all([feed(9),meetSummary(),whatsappCompletion(),freshProfiles(),loadFeatureNav()]);
-    return renderPage('Kal • Aaj • Aur Kal',page.home(rows,next,id(),me,meet,unlock,fresh,await faceNudge(env,me),!!await one("SELECT id FROM roster WHERE lower(trim(name))='sachin kumar suman'"),features.tnite?teaser():'',features.lsd?literaryTeaser():''),member,{home:true,active:'/'});
+    return renderPage('Kal • Aaj • Aur Kal',page.home(rows,next,id(),me,meet,unlock,fresh,await faceNudge(env,me),!!await one("SELECT id FROM roster WHERE lower(trim(name))='sachin kumar suman'"),features.tnite?teaser():'',features.lsd?literaryTeaser():'',features.fundraising?fundraisingTeaser():''),member,{home:true,active:'/'});
   }
   if (tnEnabled && path==='/admin/reunion-performances' && !post) {
     const lead=await leadSection();
