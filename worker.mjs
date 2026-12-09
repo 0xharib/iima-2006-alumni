@@ -706,10 +706,10 @@ async function route(req, env, record, setViewer, ctx) {
       LEFT JOIN tnite_volunteers v ON v.member=r.id LEFT JOIN tnite_organizer_lineup o ON o.member=r.id
       LEFT JOIN reunion_logistics l ON l.member=r.id LEFT JOIN members account ON account.id=r.id
       WHERE rs.section IN ('A','B','C','D') AND coalesce(account.suspended,0)=0 AND (?='' OR rs.section=?)
-        AND (v.member IS NOT NULL OR o.member IS NOT NULL OR r.id IN (SELECT value FROM json_each(?)))
-      ORDER BY rs.section,r.name`,scope,scope,JSON.stringify(leaders.map(p=>p.id)));
+        AND (v.member IS NOT NULL OR o.member IS NOT NULL)
+      ORDER BY rs.section,r.name`,scope,scope);
     return rows.flatMap(row=>{
-      const leader=leaders.some(p=>p.id===row.member);
+      const leader=leaders.some(p=>Number(p.id)===Number(row.member));
       const person=mergeVolunteer(row,row.prevol?{idea:row.organizer_idea,people:row.organizer_people}:null,
         volunteerFamily({...row,spouse:row.attending_spouse}),leader);
       const slots=[...(person.alumni?[['self','Alum']]:[]),...(person.spouses?[['spouse','Spouse']]:[]),...person.childSlots.map(i=>['kid'+i,'Child '+(i+1)])];
@@ -717,7 +717,7 @@ async function route(req, env, record, setViewer, ctx) {
         const s=person.ideas[slot],m=person.organizerIdeas[slot];
         return [[label,s],[label+' (organizer)',m&&m!==s?m:'']].filter(x=>x[1]);
       });
-      return person.alumni+person.spouses+person.kids?[{...person,id:row.member,section:row.section,name:row.name,note:row.note,ideaLines:ideas,leader,familyNames:volunteerNames(row)}]:[];
+      return person.alumni+person.spouses+person.kids?[{...person,id:row.member,section:row.section,name:row.name,note:row.note,ideaLines:ideas,familyNames:volunteerNames(row)}]:[];
     });
   };
   const renderEdition=async(c,choices,section,draft,asAttendee=true,homePilot=false)=>{
@@ -737,7 +737,7 @@ async function route(req, env, record, setViewer, ctx) {
       const sample=[[29,6,11,5,2,3],[30,8,13,8,1,3],[26,7,8,6,1,1],[28,5,12,4,1,2]];
       for(const [i,s] of stats.entries()){
         const [alumni,spouses,kids,a,p,k]=sample[i];
-        s.attendance={alumni,spouses,kids};s.volunteers={alumni:a,spouses:p,kids:k,outside:0};s.outsideEligible=15+i;
+        s.attendance={alumni,spouses,kids};s.eligibleAlumni=alumni;s.volunteers={alumni:a,spouses:p,kids:k,outside:0};s.outsideEligible=15+i;
       }
     }
     const allowed=checks.every(check=>check.complete)||admin||homePilot;
@@ -754,6 +754,7 @@ async function route(req, env, record, setViewer, ctx) {
         message:t.cry,banter:t.banter,featured:t.acts,pictures:[photo(t.photo),photo(t.second)].filter(Boolean)});
     }
     const attending=draft&&!homePilot?asAttendee:!!record;
+    const isSectionLeader=(!draft||homePilot)&&leaders.some(p=>Number(p.id)===me);
     const family=draft&&!homePilot?demoFamily:record?volunteerFamily(record):{alumni:0,spouses:0,kids:0};
     let selection=boundedVolunteer({alumni:record?.signed_self,spouse:record?.signed_spouse,kids:record?.signed_kids,ideas:record?.ideas},family),notice='';
     if(draft&&!homePilot&&attending&&section&&u.searchParams.has('try')){
@@ -768,7 +769,7 @@ async function route(req, env, record, setViewer, ctx) {
         }else notice='Choose at least one person to try the sign-up.';
       }
     }
-    if((!draft||homePilot)&&attending&&u.searchParams.get('volunteer')==='saved'&&selection.alumni+selection.spouses+selection.kids)notice='You’re on the board for Section '+section+'.';
+    if((!draft||homePilot)&&attending&&u.searchParams.get('volunteer')==='saved'&&selection.alumni+selection.spouses+selection.kids)notice=isSectionLeader?'Your signup is saved. Section leaders are listed separately.':'You’re on the board for Section '+section+'.';
     if((!draft||homePilot)&&attending&&u.searchParams.get('volunteer')==='cleared'&&!(selection.alumni+selection.spouses+selection.kids))notice='Your sign-up was withdrawn.';
     const supportAllowed=!attending&&!!section&&(draft&&!homePilot||!!outside);
     let supporting=supportAllowed&&!!outside?.supporting;
@@ -793,7 +794,7 @@ async function route(req, env, record, setViewer, ctx) {
       sectionSaved:['A','B','C','D'].includes(u.searchParams.get('leaders'))?u.searchParams.get('leaders'):''
     }:null;
     return invitation(stats,section,attending,true,{...c,heroPhoto:photo(c.hero),archive:allowed?choices.photos:[]},draft,{
-      family,selection,notice,names:record?volunteerNames(record):{},note:record?.note,sample:demo,homePilot,organizer,supporting,supportAllowed,
+      family,selection,notice,isSectionLeader,names:record?volunteerNames(record):{},note:record?.note,sample:demo,homePilot,organizer,supporting,supportAllowed,
       previewFields:field('section',section)+field('audience',attending?'attendee':'nonattendee')+field('width',u.searchParams.get('width')==='mobile'?'mobile':'Desktop')
     });
   };

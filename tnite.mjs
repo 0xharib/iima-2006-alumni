@@ -35,11 +35,11 @@ export function organizerPeople(row){
   if(people&&Object.keys(people).length)return people;
   return {self:row.idea||''};
 }
-export function mergeVolunteer(direct,manual,family,automatic=false){
+export function mergeVolunteer(direct,manual,family,sectionLeader=false){
   const signup=boundedVolunteer(direct,family),people=organizerPeople(manual);
   const organizer=boundedVolunteer({alumni:+Object.hasOwn(people,'self'),spouse:+Object.hasOwn(people,'spouse'),kids:0,ideas:JSON.stringify(people)},family);
   const childSlots=[...new Set([...signup.childSlots,...organizer.childSlots])].sort((a,b)=>a-b);
-  return {...signup,alumni:Number(automatic||!!signup.alumni||!!organizer.alumni),spouses:Math.max(signup.spouses,organizer.spouses),kids:childSlots.length,childSlots,organizerIdeas:people};
+  return {...signup,alumni:Number(!sectionLeader&&(!!signup.alumni||!!organizer.alumni)),spouses:Math.max(signup.spouses,organizer.spouses),kids:childSlots.length,childSlots,organizerIdeas:people};
 }
 export function configuredLeaders(teams,people){
   return Object.entries(teams).flatMap(([section,t])=>[t.lead,t.colead].flatMap((id,i)=>{
@@ -61,18 +61,20 @@ export async function standings(all,leaders=[]) {
       WHERE rs.section IN ('A','B','C','D') AND coalesce(m.suspended,0)=0 AND lower(trim(r.name))<>'sachin kumar suman'
         AND ${outsideEligibility()} GROUP BY rs.section`)
   ]);
-  const prevol=new Set(leaders.map(p=>Number(p.id)));
+  const leadership=new Set(leaders.map(p=>Number(p.id)));
   return sections.map(section=>{
-    const attendance={...zero},volunteers={...zero},volunteered=new Set();
+    const attendance={...zero},volunteers={...zero},volunteered=new Set();let eligibleAlumni=0;
     for(const r of members.filter(r=>r.section===section)){
+      const isLeader=leadership.has(Number(r.member));
+      if(!isLeader)eligibleAlumni++;
       const family=volunteerFamily(r), signup=mergeVolunteer({alumni:r.volunteered_alumni,spouse:r.volunteered_spouse,kids:r.volunteered_kids,ideas:r.ideas},
-        r.organizer?{idea:r.organizer_idea,people:r.organizer_people}:null,family,prevol.has(Number(r.member)));
+        r.organizer?{idea:r.organizer_idea,people:r.organizer_people}:null,family,isLeader);
       if(signup.alumni)volunteered.add(Number(r.member));
       for(const [key] of categories){attendance[key]+=family[key];volunteers[key]+=signup[key];}
     }
     const remote=outside.find(r=>r.section===section);
     volunteers.outside=Number(remote?.supporters)||0;
-    return {section,attendance,volunteers,volunteered,outsideEligible:Number(remote?.eligible)||0};
+    return {section,attendance,volunteers,volunteered,eligibleAlumni,outsideEligible:Number(remote?.eligible)||0};
   });
 }
 export function volunteerChoice(form,family){
@@ -129,7 +131,7 @@ const races=[
   {key:'outside',title:'Govt from Outside',label:'04 / MORAL SUPPORT',empty:'The outside benches are quiet. Has anyone checked WhatsApp?',lead:'has the loudest opposition benches',tail:'is still typing…'}
 ];
 export function rankRace(sections,key){
-  const rows=sections.map(s=>({section:s.section,count:s.volunteers[key]||0,eligible:(key==='outside'?s.outsideEligible:s.attendance[key])||0}));
+  const rows=sections.map(s=>({section:s.section,count:s.volunteers[key]||0,eligible:(key==='outside'?s.outsideEligible:key==='alumni'?(s.eligibleAlumni??s.attendance.alumni):s.attendance[key])||0}));
   const compare=(a,b)=>b.count*a.eligible-a.count*b.eligible;
   return rows.sort((a,b)=>Number(!!b.eligible)-Number(!!a.eligible)||compare(a,b)||a.section.localeCompare(b.section))
     .map((row,i,order)=>({...row,rank:row.eligible&&row.count?1+order.findIndex(r=>r.eligible&&compare(row,r)===0):null}));
@@ -170,13 +172,13 @@ function rulesNotes(config){
     </div></section>`;
 }
 
-function volunteer({own,attending,config,preview,family,selection,note,notice,previewFields,homePilot,names={},supportAllowed=false,supporting=false}){
+function volunteer({own,attending,config,preview,family,selection,note,notice,previewFields,homePilot,names={},isSectionLeader=false,supportAllowed=false,supporting=false}){
   const simulationUI=preview&&!homePilot;
   const active=attending&&own&&(preview||config.signup), picked=total(selection)>0;
   const outside=!attending&&own&&supportAllowed&&(preview||config.signup||supporting);
   const saved=picked&&!simulationUI;
   const people=[
-    ['self','Me','self','1',selection.alumni],
+    ['self',isSectionLeader?'Me (listed as leader)':'Me','self','1',selection.alumni],
     ...(family.spouses?[['spouse',names.spouse||'My spouse','spouse','1',selection.spouses]]:[]),
     ...Array.from({length:family.kids},(_,i)=>['kid'+i,names.children?.[i]||(i===0?'My child':i===1?'My other child':'Another child'),'kid',i,selection.childSlots?.includes(i)])
   ];
@@ -186,7 +188,7 @@ function volunteer({own,attending,config,preview,family,selection,note,notice,pr
   </div>`:'';
   return `<section class="tn-volunteer" id="tn-volunteer"><div><p class="tn-label">03 / The call-up</p><h3>Get in on it.</h3>
   <p>${outside?`Can’t make Jaipur? Section ${own} could still use your moral support.`:own?`Section ${own} is your corner. Bring yourself, bring the family. No act idea needed.`:'Bring yourself, bring the family. No act idea needed.'}</p>
-  <p>${active?'Every volunteer counts for their section as soon as they sign up. Your section lead can help you find a role.':outside?'No flight, no rehearsals, just one show of moral support for your section.':!attending?'Outside support isn’t open for this account yet.':!own?'A section must be assigned before you can sign up.':'Sign-ups aren’t open yet.'}</p>
+  <p>${active?(isSectionLeader?'You’re listed under Know Your Leaders. Your household can still sign up and count toward the section.':'Every volunteer counts for their section as soon as they sign up. Your section lead can help you find a role.'):outside?'No flight, no rehearsals, just one show of moral support for your section.':!attending?'Outside support isn’t open for this account yet.':!own?'A section must be assigned before you can sign up.':'Sign-ups aren’t open yet.'}</p>
   ${notice?`<p role="status" class="tn-notice">${e(notice)} <a href="#tn-standings">See the updated board ↑</a></p>`:''}</div>
   ${active?`<div class="tn-signup">${summary}${saved?'<details class="tn-edit-signup"><summary>Edit signup</summary>':''}<form action="${simulationUI?'/tnite/preview':'/tnite/volunteer'}#tn-volunteer" method="${simulationUI?'get':'post'}">
     ${simulationUI?(previewFields||'')+field('try','1'):''}
@@ -244,7 +246,7 @@ function rosterSection(section,entries,open){
       const relative=kind==='Kid'&&row.childSlots.length>1?'Kid '+childNumber:kind;
       const label=isSelf?member:name?`<strong>${e(name)}</strong><small>with ${member}</small>`:
         `<span>${relative} of ${member}</span>`;
-      const roles=[isSelf&&row.leader?'Leader':'',row.ideas[slot],row.organizerIdeas[slot]].filter(Boolean);
+      const roles=[row.ideas[slot],row.organizerIdeas[slot]].filter(Boolean);
       const rolesHtml=[...new Set(roles)].map(role=>`<span>${e(role)}</span>`).join('');
       const note=i===0&&row.note?`<small class="tn-roster-note">Signup note: ${e(row.note)}</small>`:'';
       return `<tr><th scope="row">${label}</th><td>${kind}</td><td>${rolesHtml||(!note?'<span class="tn-roster-empty" aria-label="No role specified">—</span>':'')}${note}</td></tr>`;
@@ -256,20 +258,20 @@ function rosterSection(section,entries,open){
 export function organizerPanel({options,entries,leaders,manageEntries=[],scope='',admin=true,saved,leaderDraft=[],leaderOptions=[],revision,sectionSaved}){
   const names=new Map([...options,...leaders].map(p=>[Number(p.id),p]));
   const active=new Map(entries.map(p=>[Number(p.member),p]));
-  const rows=[...new Set([...leaders.map(p=>Number(p.id)),...active.keys()])];
+  const rows=[...active.keys()];
   return `<section class="tn-organizer" id="tn-organizer" aria-labelledby="tn-leaders-title">
     <p class="tn-label">Performance planning</p><h2 id="tn-leaders-title">Leaders</h2>
     <p>${scope?'Coordinate Section '+e(scope)+'’s lineup.':'Coordinate lineups by section.'} Open a classmate’s profile to get in touch. Signup ideas and notes are only shown to section leaders and T-NITE admins.</p>
     <div class="tn-leader-settings-grid">${(scope?[scope]:sections).map(section=>rosterSection(section,manageEntries.filter(row=>row.section===section),!!scope)).join('')}</div>
     <details ${saved?'open':''}><summary>Pre-volunteer someone</summary>
-    <p>Section leaders already count. After you’ve spoken to an attendee, add them or someone in their confirmed household and note what they plan to do.</p>
-    ${saved?`<p role="status">${saved==='removed'?'Organizer entry removed. Any self-signup or leader spot still counts.':'Organizer entry saved.'}</p>`:''}
+    <p>Section leaders are listed separately and aren’t counted as participants. After you’ve spoken to an attendee, add them or someone in their confirmed household and note what they plan to do.</p>
+    ${saved?`<p role="status">${saved==='removed'?'Organizer entry removed. Any separate signup remains on file.':'Organizer entry saved.'}</p>`:''}
     <form action="/tnite/organizer" method="post" class="tn-organizer-form tn-organizer-household-form">
       ${field('household','1')}${namePicker('attendee','Find an attendee',options,active)}${householdEditor()}
       <noscript><p>Enable JavaScript to choose household members in Organizer tools.</p></noscript>
       <button type="submit" name="action" value="save">Save pre-volunteers</button></form>
     ${rows.length?`<ul>${rows.map(id=>{const p=names.get(id);if(!p)return '';const entry=active.get(id),lead=leaders.some(l=>Number(l.id)===id);
-      return `<li><b>${e(p.name)}</b> · Section ${e(p.section)}${lead?' · Lead':''}${entry?`<ul class="tn-organizer-roles">${Object.entries(organizerPeople(entry)).map(([slot,idea])=>`<li>${slot==='self'?'Alum':slot==='spouse'?'Spouse':'Child '+(Number(slot.slice(3))+1)}${idea?' · '+e(idea):''}</li>`).join('')}</ul>`:''}
+      return `<li><b>${e(p.name)}</b> · Section ${e(p.section)}${lead?' · Lead':''}${entry?`<ul class="tn-organizer-roles">${Object.entries(organizerPeople(entry)).map(([slot,idea])=>`<li>${slot==='self'?(lead?'Leadership note':'Alum'):slot==='spouse'?'Spouse':'Child '+(Number(slot.slice(3))+1)}${idea?' · '+e(idea):''}</li>`).join('')}</ul>`:''}
         ${entry?`<form action="/tnite/organizer" method="post">${field('member',id)}<button name="action" value="remove">Remove organizer entry</button></form>`:''}</li>`;
     }).join('')}</ul>`:''}
     </details></section>
@@ -316,7 +318,7 @@ export function invitation(sections,own,attending,standalone,config,preview=fals
     <p>Six races. Six chances for a different section to get insufferable. Tap a section to see the breakdown.</p>
     ${formState.sample?'<p class="tn-sample">Staging example · fictional counts</p>':''}
     <div class="tn-boards">${board(sections,'attendance','01 / WHO’S COMING','Jaipur Roll Call')}${board(sections,'volunteers','02 / WHO’S IN','T-NITE Roll Call')}</div>
-    <div class="tn-race-intro"><h3>More ways to win</h3><p>The four races below rank sections by the share of each group taking part. Outside support is out of alumni not RSVP’d yes.</p><p class="tn-swipe-hint">Swipe for the next race ›</p></div>
+    <div class="tn-race-intro"><h3>More ways to win</h3><p>The four races rank sections by the share of each group taking part. Section leaders are listed separately. Outside support is out of alumni not RSVP’d yes.</p><p class="tn-swipe-hint">Swipe for the next race ›</p></div>
     <div class="tn-race-deck" tabindex="0" role="region" aria-label="Four separate participation leaderboards">${races.map(r=>raceBoard(sections,r)).join('')}</div></div>
     ${rulesNotes(config)}
     ${volunteer({own,attending,config,preview,family:zero,selection:zero,...formState})}
