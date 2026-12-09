@@ -138,6 +138,7 @@ export const fundraisingCSS=`
 .giving-hero{border-top:4px solid var(--brick-fired);background:var(--tint);border-radius:0 0 18px 18px;padding:clamp(1.2rem,5vw,3.5rem);margin:0 0 1.25rem}
 .giving-page .giving-hero h1{font:650 clamp(2.35rem,6vw,4.45rem)/1.02 var(--serif);margin:.25rem 0 .75rem;letter-spacing:-.05em}
 .giving-hero p:not(.giving-label){max-width:55ch;font-size:1.06rem;margin:.4rem 0}.giving-next{color:var(--muted)}
+@media(min-width:900px){.giving-hero p:not(.giving-label){max-width:86ch}}
 .giving-progress{margin-bottom:1.6rem}.giving-progress-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:.35rem .7rem;margin-bottom:.6rem}
 .giving-progress-head h2,.giving-progress-head p{margin:0}.giving-progress-head p{font-size:.9rem;color:var(--muted)}
 .giving-meters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.7rem}
@@ -150,7 +151,7 @@ export const fundraisingCSS=`
 .giving-cause,.giving-admin,.giving-committee{background:var(--paper);border:1px solid var(--line);border-radius:18px;margin-bottom:1.2rem;overflow:hidden}
 .giving-cause,.giving-pledge{scroll-margin-top:6rem}.giving-image{position:relative;height:clamp(135px,24vw,250px);overflow:hidden;display:grid;place-items:center;background:var(--brick-wash);color:var(--brick)}
 .giving-image img{width:100%;height:100%;min-height:0;object-fit:cover;object-position:50% 57%;border-radius:0}
-.giving-image-sharanya{border-bottom:1px solid var(--line)}.giving-image-sharanya img{object-position:center 48%}
+.giving-image-sharanya{height:clamp(180px,32vw,355px);border-bottom:1px solid var(--line)}.giving-image-sharanya img{position:absolute;inset:0;object-position:50% 22%}
 .giving-image-credit{margin:.2rem clamp(.9rem,3.5vw,2rem) 0;font-size:.78rem;color:var(--muted);text-align:right}
 .giving-donors{color:var(--ink);font-weight:650;font-size:.88rem}
 .giving-story-photo{display:grid;grid-template-columns:minmax(85px,1fr) 1.85fr;gap:.7rem;align-items:center;margin:1rem 0;border:1px solid var(--line);border-radius:10px;overflow:hidden;padding:.55rem}
