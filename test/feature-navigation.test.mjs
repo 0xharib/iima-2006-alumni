@@ -79,6 +79,7 @@ test('published features appear independently and follow changes to state',async
   const home=await body(await call('/',classmate));
   links(home,{lsd:true,tnite:true});
   assert.doesNotMatch(home,/Enter T-NITE Wars|<section class="tn-studio-teaser"/);
+  assert.match(home,/<main>[\s\S]*class="giving-teaser"[\s\S]*class="lsd-teaser"/);
   assert.equal((await call('/tnite',classmate)).status,200);
   assert.equal((await call('/tnite/studio',classmate)).status,404);
   assert.equal((await call('/tnite/volunteers',classmate)).status,404);

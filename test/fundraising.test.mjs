@@ -16,9 +16,10 @@ const values=(overrides={})=>({cause:'iima',amount:'5000',recognition:'anonymous
 const location=r=>r.headers.get('Location');
 const revision=(db,member=44,cause='iima')=>db.prepare('SELECT revision FROM fundraising_pledges WHERE member=? AND cause=?').get(member,cause)?.revision;
 
-test('fundraising is link-only for signed-in classmates; only the three named admins can see or modify the ledger',async()=>{
+test('fundraising is listed for signed-in classmates; only the three named admins can see or modify the ledger',async()=>{
   const {call,owner,sujay,tahseen,ordinary,otherAdmin,sqlite}=await setup();
   assert.equal(location(await call('/fundraising')),'/signin?next=%2Ffundraising');
+  assert.doesNotMatch(await body(await call('/')),/class="giving-teaser"|href="\/fundraising"/);
   assert.equal((await call('/fundraising',owner)).headers.get('Cache-Control'),'private, no-store');
   for(const cookie of [ordinary,otherAdmin]){
     for(const url of ['/fundraising/admin','/fundraising/admin/pledges.xlsx','/fundraising/missing']){
@@ -27,7 +28,7 @@ test('fundraising is link-only for signed-in classmates; only the three named ad
     }
     assert.doesNotMatch(await body(await call('/fundraising',cookie)),/id="fundraising-admin"|Download Excel/);
     assert.equal((await call('/fundraising/pledge',cookie)).status,404);
-    assert.doesNotMatch(await body(await call('/',cookie)),/href="\/fundraising"/);
+
   }
   for(const cookie of [owner,sujay,tahseen,ordinary,otherAdmin]){
     const page=await body(await call('/fundraising',cookie));
@@ -38,8 +39,14 @@ test('fundraising is link-only for signed-in classmates; only the three named ad
     assert.match(page,/Sujay and Tahseen will use these details to follow up/);
     assert.doesNotMatch(page,/Arun, Tahseen and Sujay/);
     assert.match(page,/₹1 crore target/);assert.match(page,/₹25 lakh target/);
+    const home=await body(await call('/',cookie));
+    assert.match(home,/class="giving-teaser" href="\/fundraising"/);
     for(const path of ['/','/people','/reunion']){
-      assert.doesNotMatch(await body(await call(path,cookie)),/class="giving-teaser"|href="\/fundraising"/);
+      const html=await body(await call(path,cookie));
+      const desktop=html.split('<div class="desktop-menu">')[1]?.split('<details class="nav-more">')[0];
+      const mobile=html.split('aria-label="Mobile navigation">')[1]?.split('</nav>')[0]?.split('<details class="nav-more">')[1];
+      assert.match(desktop,/href="\/fundraising">Giving Back<\/a>/);
+      assert.match(mobile,/href="\/fundraising">Giving Back<\/a>/);
     }
   }
   assert.match(await body(await call('/fundraising/admin',owner)),/Download Excel/);
