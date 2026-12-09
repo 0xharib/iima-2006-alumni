@@ -206,11 +206,16 @@ async function route(req, env, record, setViewer, ctx) {
     EXISTS(SELECT 1 FROM tnite_reviewers r JOIN tnite_editors e ON e.member=r.member WHERE r.member=?) AS can_review
     FROM tnite_state WHERE id=1`,member.id);
   const publishedTnite=state=>state?.live&&!state.review_only?JSON.parse(state.live):null;
-  // One request-scoped access check for both navigation and the Home feature cards.
+  // One request-scoped check for navigation and the separately controlled T-NITE Home banner.
   const loadFeatureNav=()=>featureNav ||= Promise.all([
     one(`SELECT 1 AS ready FROM literary_articles a WHERE ${literaryVisible} LIMIT 1`,member.id),
     loadTniteState()
-  ]).then(([literary,state])=>({lsd:!!literary,tnite:!!(publishedTnite(state)||state?.can_review),fundraising:fundraisingAccess(member.id)}));
+  ]).then(([literary,state])=>{
+    const live=publishedTnite(state);
+    return {lsd:!!literary,tnite:!!(live||state?.can_review),
+      tniteHome:!!(state?.can_review||(live&&live.homeBanner!==false)),
+      fundraising:fundraisingAccess(member.id)};
+  });
   // Page chrome (header avatar and unread count) is loaded only when an HTML page is rendered for a
   // signed-in GET. JSON panels, fragments and action endpoints never pay for it.
   const shareFor=async target=>{
@@ -1010,7 +1015,7 @@ async function route(req, env, record, setViewer, ctx) {
   }
   if (path==='/') {
     const [{rows,next},meet,unlock,fresh,features] = await Promise.all([feed(9),meetSummary(),whatsappCompletion(),freshProfiles(),loadFeatureNav()]);
-    return renderPage('Kal • Aaj • Aur Kal',page.home(rows,next,id(),me,meet,unlock,fresh,await faceNudge(env,me),!!await one("SELECT id FROM roster WHERE lower(trim(name))='sachin kumar suman'"),features.tnite?teaser():'',features.lsd?literaryTeaser():'',features.fundraising?fundraisingTeaser():''),member,{home:true,active:'/'});
+    return renderPage('Kal • Aaj • Aur Kal',page.home(rows,next,id(),me,meet,unlock,fresh,await faceNudge(env,me),!!await one("SELECT id FROM roster WHERE lower(trim(name))='sachin kumar suman'"),features.tniteHome?teaser():'',features.lsd?literaryTeaser():'',features.fundraising?fundraisingTeaser():''),member,{home:true,active:'/'});
   }
   if (tnEnabled && path==='/admin/reunion-performances' && !post) {
     const lead=await leadSection();

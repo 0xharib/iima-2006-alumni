@@ -19,7 +19,7 @@ test('two editors share a versioned private draft and publish independently of s
   assert.equal((await write(owner,{action:'save',tab:'B',lead:'3'})).status,400);
   assert.equal((await write(owner,{action:'save',tab:'Event',hero:'unknown'})).status,400);
   for(const [i,section] of ['A','B','C','D'].entries()){
-    assert.equal((await write(i%2?organizer:owner,{action:'save',tab:section,lead:String(i+3),cry:'Ready for Jaipur'})).status,303);
+    assert.equal((await write(i%2?organizer:owner,{action:'save',tab:section,lead:String(i+3)})).status,303);
   }
   assert.equal((await write(owner,{revision:'0',action:'save',tab:'Event'})).status,409);
   const before=state().revision;
@@ -27,13 +27,16 @@ test('two editors share a versioned private draft and publish independently of s
   assert.equal((await call(preview,organizer,{action:'save'})).status,405);assert.equal(state().revision,before);
   assert.equal((await write(organizer,{action:'save',tab:'Event',rules:'Sample',signup:'on'})).status,303);
   assert.equal((await write(organizer,{action:'publish',reviewed:'1'})).status,400);
-  assert.equal((await write(organizer,{action:'save',tab:'Event',rules:'Families welcome',signup:'on'})).status,303);
+  assert.equal((await write(organizer,{action:'save',tab:'Event',rules:'Families welcome',signup:'on',homeBanner:'on'})).status,303);
   assert.equal((await write(organizer,{action:'publish',reviewed:'yes'})).status,303);
   const published=state().revision;
   assert.match(await body(await call(event,ordinary)),/Families welcome/);assert.match(await body(await call('/',ordinary)),/Enter T-NITE Wars/);
   assert.equal((await write(owner,{action:'save',tab:'Event',rules:'Later copy'})).status,303);
   assert.doesNotMatch(await body(await call(event,ordinary)),/Later copy/);
+  assert.match(await body(await call('/',ordinary)),/Enter T-NITE Wars/);
   assert.equal((await write(owner,{action:'publish',reviewed:'yes'})).status,303);
+  assert.doesNotMatch(await body(await call('/',ordinary)),/Enter T-NITE Wars/);
+  assert.match(await body(await call(event,ordinary)),/Later copy/);
   assert.equal((await write(organizer,{action:'restore',reviewed:'yes',source:String(published)})).status,303);
   assert.match(await body(await call(event,ordinary)),/Families welcome/);
   assert.equal((await write(owner,{action:'unpublish'})).status,303);

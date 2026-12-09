@@ -20,7 +20,7 @@ export async function catalog(all) {
 }
 export function settings(raw,photos) {
   const config=JSON.parse(raw);
-  return {signup:false,showScore:false,rules:'',scoring:'',schedule:'',hero:photos.find(p=>p.post===albums[0])?.id||'',...config,
+  return {signup:false,homeBanner:true,showScore:false,rules:'',scoring:'',schedule:'',hero:photos.find(p=>p.post===albums[0])?.id||'',...config,
     teams:Object.fromEntries(sections.map(section=>[section,{lead:'',colead:'',cry:'',banter:'',acts:'',photo:photos.find(p=>p.post===({B:albums[2],D:albums[1]})[section])?.id||'',second:'',...config.teams?.[section]}]))};
 }
 export function warnings(c) {
@@ -35,7 +35,7 @@ function validate(c,{people,photos},publish) {
     const t=c.teams[section];
     if(t.lead&&!people.some(p=>String(p.id)===t.lead && p.section===section))return 'Choose an eligible leader from Section '+section+'.';
     if(t.colead&&(t.colead===t.lead||!people.some(p=>String(p.id)===t.colead&&p.section===section)))return 'Choose a different eligible co-lead from Section '+section+'.';
-    if(publish&&(!t.lead||!t.cry))return 'Section '+section+' needs a leader and rallying cry before publication.';
+    if(publish&&!t.lead)return 'Section '+section+' needs a leader before publication.';
   }
   if(c.showScore&&!c.scoring&&publish)return 'Add the scoring rules or hide scoring.';
   if(publish&&/\b(?:demo|sample|fake|placeholder|preview|fictional|lorem ipsum|tbd)\b/i.test([c.rules,c.schedule,c.scoring,...sections.flatMap(s=>[c.teams[s].acts,c.teams[s].cry,people.find(p=>String(p.id)===c.teams[s].lead)?.name])].join(' ')))return 'Remove demonstration or placeholder content before publishing.';
@@ -72,7 +72,7 @@ export async function studio({req,u,one,all,me,show,redirect,renderDraft,reviewO
         if(existing.slice(0,2).some(id=>id && id!==team.lead && id!==team.colead) && team.banter===existing[2])team.banter='';
       }else if(tab==='Event'){
         for(const [k,n] of Object.entries({rules:3000,scoring:2000,schedule:200,hero:100})){c[k]=val(k);if(c[k].length>n)return fail('An event field is too long.');}
-        c.signup=f.has('signup');c.showScore=f.has('showScore');
+        c.signup=f.has('signup');c.showScore=f.has('showScore');c.homeBanner=f.has('homeBanner');
       }else return fail('Choose a section or Event.');
     }else if(['publish','restore','unpublish'].includes(action)){
       if(reviewOnly&&action!=='unpublish')return fail('T-NITE is in private testing. Publication is locked.',403);
@@ -97,10 +97,10 @@ export async function studio({req,u,one,all,me,show,redirect,renderDraft,reviewO
     const t=c.teams[active];
     panel=post('save',field('tab',active)+select('lead','Section leader',choices.people.filter(p=>p.section===active).map(p=>[p.id,p.name]),t.lead)+select('colead','Co-lead (optional)',choices.people.filter(p=>p.section===active).map(p=>[p.id,p.name]),t.colead)+area('cry','Rallying cry',t.cry,200)+area('banter','Leader banter',t.banter,300)+area('acts','Confirmed marquee acts (one per line)',t.acts,1500)+select('photo','Section photo',photoOptions,t.photo)+select('second','Additional photo',photoOptions,t.second),'Save section draft');
   }else if(active==='Event'){
-    panel=post('save',field('tab',active)+area('schedule','Schedule',c.schedule,200)+select('hero','Hero photograph',photoOptions,c.hero)+area('rules','Rules',c.rules,3000)+area('scoring','Scoring details',c.scoring,2000)+`<label><input type="checkbox" name="showScore" ${c.showScore?'checked':''}> Show scoring</label><label><input type="checkbox" name="signup" ${c.signup?'checked':''}> Open volunteer sign-ups once published</label>`,'Save event draft');
+    panel=post('save',field('tab',active)+area('schedule','Schedule',c.schedule,200)+select('hero','Hero photograph',photoOptions,c.hero)+area('rules','Rules',c.rules,3000)+area('scoring','Scoring details',c.scoring,2000)+`<label><input type="checkbox" name="showScore" ${c.showScore?'checked':''}> Show scoring</label><label><input type="checkbox" name="signup" ${c.signup?'checked':''}> Open volunteer sign-ups once published</label><label><input type="checkbox" name="homeBanner" ${c.homeBanner?'checked':''}> Show the T-NITE banner on the homepage once published</label>`,'Save event draft');
   }else{
     const history=await all('SELECT h.revision,h.action,h.changed,r.name FROM tnite_history h JOIN roster r ON r.id=h.actor ORDER BY h.revision DESC');
-    panel=`<h2>Draft readiness</h2><ul>${sections.map(s=>`<li><a href="?tab=${s}">Section ${s}</a> · ${c.teams[s].lead&&c.teams[s].cry?'Leader and message ready':'Needs leader or rallying cry'}</li>`).join('')}</ul><p>${warnings(c).map(e).join(' · ')}</p><a class="cta" href="${preview}">Review draft for publication</a>
+    panel=`<h2>Draft readiness</h2><ul>${sections.map(s=>`<li><a href="?tab=${s}">Section ${s}</a> · ${c.teams[s].lead?(c.teams[s].cry?'Leader and message ready':'Leader ready; rallying cry optional'):'Needs a leader'}</li>`).join('')}</ul><p>${warnings(c).map(e).join(' · ')}</p><a class="cta" href="${preview}">Review draft for publication</a>
       ${state.live?post('unpublish','','Unpublish event'):''}<h2>Version history</h2>${history.map(h=>`<p>Revision ${h.revision} · ${e(h.action)} · ${e(h.name)} · ${new Date(h.changed).toISOString()}</p>${['restore','publish'].includes(h.action)?post('restore',field('source',h.revision)+'<label><input type="checkbox" name="reviewed" required> Restore this published version</label>','Restore revision '+h.revision):''}`).join('')||'<p>No changes saved yet.</p>'}`;
   }
   return show('T-NITE Studio',`<p><strong>${state.live?'Published':'Hidden from attendees'}</strong> · Draft revision ${state.revision}</p>${u.searchParams.has('saved')?'<p role="status">Changes saved.</p>':''}<nav>${tabs.map(t=>`<a href="?tab=${t}">${sections.includes(t)?'Section ':''}${t}</a>`).join('')}<a href="${preview}">Private preview</a></nav><section class="panel"><h2>${sections.includes(active)?'Section ':''}${active}</h2>${panel}</section>`);

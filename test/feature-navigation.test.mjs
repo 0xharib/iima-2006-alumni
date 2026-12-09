@@ -74,8 +74,15 @@ test('published features appear independently and follow changes to state',async
   sqlite.exec("UPDATE literary_access SET audience='members' WHERE id=1");
   links(await body(await call('/people',classmate)),{lsd:true});
   sqlite.prepare("UPDATE tnite_state SET live=?,action='publish',revision=1,actor=1,changed=0")
-    .run(JSON.stringify(settings('{}',[])));
+    .run(JSON.stringify(settings('{"homeBanner":false}',[])));
   links(await body(await call('/reunion',classmate)),{lsd:true,tnite:true});
+  const home=await body(await call('/',classmate));
+  links(home,{lsd:true,tnite:true});
+  assert.doesNotMatch(home,/Enter T-NITE Wars|<section class="tn-studio-teaser"/);
+  assert.equal((await call('/tnite',classmate)).status,200);
+  assert.equal((await call('/tnite/studio',classmate)).status,404);
+  assert.equal((await call('/tnite/volunteers',classmate)).status,404);
+  assert.equal((await call('/tnite')).headers.get('Location'),'/signin?next=%2Ftnite');
   links(await body(await call('/lsd/memoir',classmate,null,{'Sec-Purpose':'prefetch'})),
     {lsd:true,tnite:true,active:'lsd'});
   sqlite.exec("UPDATE literary_access SET audience='reviewers' WHERE id=1");
