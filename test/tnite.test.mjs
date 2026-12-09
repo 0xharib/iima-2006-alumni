@@ -291,6 +291,14 @@ test('organizers can save roles per household member; merged signups union overl
   for(let i=0;i<2;i++)assert.equal((await call(path,organizer,manual)).status,303);
   const stored=JSON.parse(sqlite.prepare('SELECT people FROM tnite_organizer_lineup WHERE member=2').get().people);
   assert.deepEqual(stored,{spouse:'Play tabla',kid0:'Lead the warm-up'});
+  const organizerPage=await body(await call('/tnite',organizer));
+  const table=organizerPage.match(/<table [^>]+aria-label="Organizer signups">([\s\S]*?)<\/table>/)?.[1];
+  assert.ok(table,'organizer entries use an accessible table');
+  assert.match(table,/<tbody><tr>[\s\S]*<strong>Spouse<\/strong> · Play tabla[\s\S]*<strong>Child 1<\/strong> · Lead the warm-up[\s\S]*name="action" value="remove"[\s\S]*<\/tr><\/tbody>/);
+  assert.equal((table.match(/value="remove"/g)||[]).length,1);
+  const sectionPage=await body(await call('/tnite',sectionLead));
+  assert.match(sectionPage,/aria-label="Organizer signups"/);
+
   let html=await body(await call('/tnite',alum));
   row(html,'volunteers','A',2);
   assert.doesNotMatch(html,/Play tabla|Lead the warm-up/);

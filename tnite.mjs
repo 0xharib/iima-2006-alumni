@@ -267,10 +267,13 @@ export function organizerPanel({options,entries,leaders,manageEntries=[],scope='
       ${field('household','1')}${namePicker('attendee','Find an attendee',options,active)}${householdEditor()}
       <noscript><p>Enable JavaScript to choose household members in Organizer tools.</p></noscript>
       <button type="submit" name="action" value="save">Save pre-volunteers</button></form>
-    ${rows.length?`<ul>${rows.map(id=>{const p=names.get(id);if(!p)return '';const entry=active.get(id),lead=leaders.some(l=>Number(l.id)===id);
-      return `<li><b>${e(p.name)}</b> · Section ${e(p.section)}${lead?' · Lead':''}${entry?`<ul class="tn-organizer-roles">${Object.entries(organizerPeople(entry)).map(([slot,idea])=>`<li>${slot==='self'?'Alum':slot==='spouse'?'Spouse':'Child '+(Number(slot.slice(3))+1)}${idea?' · '+e(idea):''}</li>`).join('')}</ul>`:''}
-        ${entry?`<form action="/tnite/organizer" method="post">${field('member',id)}<button name="action" value="remove">Remove organizer entry</button></form>`:''}</li>`;
-    }).join('')}</ul>`:''}
+    ${rows.length?`<table class="tn-roster-table tn-prevolunteer-table" aria-label="Organizer signups"><thead><tr><th scope="col">Name</th><th scope="col">Role &amp; note</th><th scope="col">Action</th></tr></thead><tbody>${rows.map(id=>{
+      const p=names.get(id);if(!p)return '';
+      const entry=active.get(id),lead=leaders.some(l=>Number(l.id)===id);
+      return `<tr><th scope="row">${e(p.name)}<small>Section ${e(p.section)}${lead?' · Lead':''}</small></th>
+        <td>${Object.entries(organizerPeople(entry)).map(([slot,idea])=>`<span><strong>${slot==='self'?'Alum':slot==='spouse'?'Spouse':'Child '+(Number(slot.slice(3))+1)}</strong>${idea?' · '+e(idea):''}</span>`).join('')}</td>
+        <td><form action="/tnite/organizer" method="post">${field('member',id)}<button type="submit" name="action" value="remove" aria-label="Remove organizer entry for ${e(p.name)}">Remove</button></form></td></tr>`;
+    }).join('')}</tbody></table>`:''}
     </details></section>
     ${admin?`<section class="tn-organizer" id="tn-admins" aria-labelledby="tn-admins-title"><p class="tn-label">Section access</p><h2 id="tn-admins-title">Admins</h2>
     <details id="tn-leader-settings" ${sectionSaved?'open':''}><summary>Add or remove section leaders</summary>
