@@ -94,7 +94,9 @@ test('header shows pledge progress by cause; IIMA explains the Endowment Fund wi
   assert.doesNotMatch(first.headers.get('Content-Security-Policy'),/sharanyaearth\.org/);
   const html=await body(first);
   assert.match(html,/<header class="giving-hero">(?:(?!<\/header>)[\s\S])*class="giving-meters"(?:(?!<\/header>)[\s\S])*₹1 crore target(?:(?!<\/header>)[\s\S])*₹25 lakh target/);
-  assert.match(html,/Founded by IIMA alumni/);
+  assert.match(html,/collective commitment of ₹100 crore/);
+  assert.match(html,/The PGP ’74 batch/);
+  assert.doesNotMatch(html,/>Scholarship<|>Research<|areas-of-support-scholarships-and-awards|areas-of-support-research-chairs/);
   assert.doesNotMatch(html,/name="preference"|IIMA preference|Individual amounts aren’t displayed/);
   assert.doesNotMatch(html,/Seminar hall|Classroom infrastructure|before asking anyone to pay/);
   assert.equal((html.match(/0 donors/g)||[]).length,2);

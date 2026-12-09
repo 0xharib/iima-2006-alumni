@@ -14,7 +14,7 @@ test('Giving Back share metadata is fixed and never exposes pilot content or wid
     assert.match(target,/^\/signin\?next=/);
     const html=await body(await call(target,null,null,{'User-Agent':agent}));
     assert.match(html,/<meta property="og:title" content="Giving Back Together \| IIMA Class of 2006">/);
-    assert.match(html,/og:description" content="Two causes, one batch: support IIMA scholarships and research, or Sharanya Earth Foundation’s proposed animal prosthetics lab\."/);
+    assert.match(html,/og:description" content="Two causes, one batch: support the IIMA Endowment Fund or Sharanya Earth Foundation’s proposed animal prosthetics lab\."/);
     assert.match(html,/og:url" content="https:\/\/iima-class-of-2006\.in\/fundraising"/);
     assert.match(html,/og:image" content="https:\/\/iima-class-of-2006\.in\/campus\/logo\.png"/);
     assert.doesNotMatch(html,/8,76,543|876543|Pledge follow-up|Pilot Person|\/fundraising\/photos\//);

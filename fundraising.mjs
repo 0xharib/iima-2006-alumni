@@ -8,7 +8,7 @@ export const fundraisingAdmin = id => committee.has(id);
 
 const causes = [
   {id:'iima',name:'IIM Ahmedabad',title:'Give back to the place that shaped us',target:10_000_000,
-    description:'Founded by IIMA alumni, the IIMA Endowment Fund pools contributions to support the Institute’s long-term academic goals. Giving through the Fund helps make an IIMA education more accessible and supports research that benefits business and society.'},
+    description:'Ten IIMA alumni got the Endowment Fund started in 2020 with a collective commitment of ₹100 crore. The Fund now brings together contributions from alumni and other partners to give the Institute a lasting source of support.'},
   {id:'sharanya',name:'Sharanya Earth Foundation',title:'Help rescued animals get moving again',target:2_500_000,
     description:'Co-founded by our batchmate Rohit Shankar, Sharanya rescues and rehabilitates animals in and around Puducherry and neighbouring Tamil Nadu. Its seven-acre sanctuary is being developed as a home for animals that cannot safely return to the streets.'}
 ];
@@ -46,11 +46,8 @@ export function fundraisingPage({totals,own,admin,notice,noticeCause,adminRows=[
     <div class="giving-image giving-image-${c.id}">${i===0?'<img src="/campus/arches.webp" alt="Brick arches on the IIM Ahmedabad campus">':'<img src="/fundraising/photos/animal-sanctuary-v1.webp" alt="Dogs gathered around a caretaker at Sharanya’s animal sanctuary" loading="lazy">'}<span>${i===0?'01 / Alma mater':'02 / Animal welfare'}</span></div>
     ${i===1?'<p class="giving-image-credit">Photo: Sharanya Earth Foundation</p>':''}
     <div class="giving-cause-grid"><div class="giving-story"><p class="giving-label">${c.name}</p><h2 id="giving-${c.id}">${c.title}</h2><p>${c.description}</p>
-    ${i===0?`<dl class="giving-options">
-      <div><dt><a class="giving-source" href="https://endowment.iima.ac.in/areas-of-support-scholarships-and-awards/">Scholarship</a></dt><dd>Support need- and merit-based aid so financial barriers don’t stand between deserving students and IIMA.</dd></div>
-      <div><dt><a class="giving-source" href="https://endowment.iima.ac.in/areas-of-support-research-chairs/">Research</a></dt><dd>Help faculty and scholars pursue research through initiatives such as research chairs and centres of excellence.</dd></div>
-    </dl>
-    <a class="giving-source" href="https://endowment.iima.ac.in/">About the IIMA Endowment Fund</a>`:
+    ${i===0?`<p class="giving-aside"><strong>How other batches have given back.</strong> The PGP ’74 batch launched a drive to mark 50 years of its association with IIMA. The Endowment Fund helps batches pool individual gifts into one contribution at reunions and other milestones.</p>
+    <p><a class="giving-source" href="https://endowment.iima.ac.in/role-of-endowment/">About the Endowment Fund</a> · <a class="giving-source" href="https://endowment.iima.ac.in/donation-drives/">See other batch campaigns</a></p>`:
     `<p>The sanctuary gives injured, disabled and elderly animals a place to recover or receive long-term care. Sharanya also works to restore native biodiversity and maintain a seed bank.</p>
     <p class="giving-aside"><strong>What our pledge would support:</strong> a proposed animal prosthetics lab to help animals that have lost limbs regain mobility. The committee estimates ₹20–25 lakh for setup and the first several months of operation.</p>
     <figure class="giving-story-photo">
@@ -175,7 +172,6 @@ export const fundraisingCSS=`
 .giving-image span{position:absolute;bottom:.65rem;left:.7rem;background:var(--paper);color:var(--ink);border-radius:24px;font:650 .72rem/1 var(--mono);padding:.42rem .65rem}
 .giving-cause-grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:clamp(.95rem,3.3vw,2.1rem);padding:clamp(.9rem,3.5vw,2rem)}
 .giving-story h2{font:650 clamp(1.75rem,4vw,2.7rem)/1.07 var(--serif);margin:.2rem 0 .5rem}.giving-story p:not(.giving-label){margin:.65rem 0}
-.giving-options{margin:.8rem 0}.giving-options div{padding:.47rem 0;border-top:1px solid var(--line)}.giving-options dt{font-weight:650}.giving-options dd{margin:0;color:var(--muted);font-size:.9rem}
 .giving-aside{padding:.62rem .75rem;background:var(--tint);border-left:3px solid var(--brick-fired);border-radius:0 7px 7px 0}
 .giving-source{color:var(--brick);font-size:.9rem;text-decoration:underline;text-underline-offset:.2em}
 .giving-pledge{align-self:start;background:var(--tint);border:1px solid var(--line);border-radius:12px;padding:clamp(.8rem,3vw,1.35rem);min-width:0}
