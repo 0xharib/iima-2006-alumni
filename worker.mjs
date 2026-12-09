@@ -709,15 +709,15 @@ async function route(req, env, record, setViewer, ctx) {
         AND (v.member IS NOT NULL OR o.member IS NOT NULL)
       ORDER BY rs.section,r.name`,scope,scope);
     return rows.flatMap(row=>{
-      const leader=leaders.some(p=>Number(p.id)===Number(row.member));
+      const leader=leaders.some(p=>p.id===row.member);
       const person=mergeVolunteer(row,row.prevol?{idea:row.organizer_idea,people:row.organizer_people}:null,
-        volunteerFamily({...row,spouse:row.attending_spouse}),leader);
+        volunteerFamily({...row,spouse:row.attending_spouse}));
       const slots=[...(person.alumni?[['self','Alum']]:[]),...(person.spouses?[['spouse','Spouse']]:[]),...person.childSlots.map(i=>['kid'+i,'Child '+(i+1)])];
       const ideas=slots.flatMap(([slot,label])=>{
         const s=person.ideas[slot],m=person.organizerIdeas[slot];
         return [[label,s],[label+' (organizer)',m&&m!==s?m:'']].filter(x=>x[1]);
       });
-      return person.alumni+person.spouses+person.kids?[{...person,id:row.member,section:row.section,name:row.name,note:row.note,ideaLines:ideas,familyNames:volunteerNames(row)}]:[];
+      return person.alumni+person.spouses+person.kids?[{...person,id:row.member,section:row.section,name:row.name,note:row.note,ideaLines:ideas,leader,familyNames:volunteerNames(row)}]:[];
     });
   };
   const renderEdition=async(c,choices,section,draft,asAttendee=true,homePilot=false)=>{
@@ -726,7 +726,7 @@ async function route(req, env, record, setViewer, ctx) {
     const lead=(!draft||homePilot)?await leadSection():'';
     const manage=showOrganizer||!!lead, scope=showOrganizer?'':lead;
     const [stats,checks,record,options,entries,outside,manageEntries]=await Promise.all([
-      standings(all,leaders),whatsappCompletion(),draft&&!homePilot?null:volunteerRecord(),
+      standings(all),whatsappCompletion(),draft&&!homePilot?null:volunteerRecord(),
       manage?organizerRoster(scope):[],
       manage?all(`SELECT o.member,o.idea,o.people FROM tnite_organizer_lineup o JOIN roster_sections rs ON rs.member=o.member
         WHERE (?='' OR rs.section=?) ORDER BY o.updated DESC`,scope,scope):[],
@@ -737,7 +737,7 @@ async function route(req, env, record, setViewer, ctx) {
       const sample=[[29,6,11,5,2,3],[30,8,13,8,1,3],[26,7,8,6,1,1],[28,5,12,4,1,2]];
       for(const [i,s] of stats.entries()){
         const [alumni,spouses,kids,a,p,k]=sample[i];
-        s.attendance={alumni,spouses,kids};s.eligibleAlumni=alumni;s.volunteers={alumni:a,spouses:p,kids:k,outside:0};s.outsideEligible=15+i;
+        s.attendance={alumni,spouses,kids};s.volunteers={alumni:a,spouses:p,kids:k,outside:0};s.outsideEligible=15+i;
       }
     }
     const allowed=checks.every(check=>check.complete)||admin||homePilot;
@@ -754,7 +754,6 @@ async function route(req, env, record, setViewer, ctx) {
         message:t.cry,banter:t.banter,featured:t.acts,pictures:[photo(t.photo),photo(t.second)].filter(Boolean)});
     }
     const attending=draft&&!homePilot?asAttendee:!!record;
-    const isSectionLeader=(!draft||homePilot)&&leaders.some(p=>Number(p.id)===me);
     const family=draft&&!homePilot?demoFamily:record?volunteerFamily(record):{alumni:0,spouses:0,kids:0};
     let selection=boundedVolunteer({alumni:record?.signed_self,spouse:record?.signed_spouse,kids:record?.signed_kids,ideas:record?.ideas},family),notice='';
     if(draft&&!homePilot&&attending&&section&&u.searchParams.has('try')){
@@ -769,7 +768,7 @@ async function route(req, env, record, setViewer, ctx) {
         }else notice='Choose at least one person to try the sign-up.';
       }
     }
-    if((!draft||homePilot)&&attending&&u.searchParams.get('volunteer')==='saved'&&selection.alumni+selection.spouses+selection.kids)notice=isSectionLeader?'Your signup is saved. Section leaders are listed separately.':'You’re on the board for Section '+section+'.';
+    if((!draft||homePilot)&&attending&&u.searchParams.get('volunteer')==='saved'&&selection.alumni+selection.spouses+selection.kids)notice='You’re on the board for Section '+section+'.';
     if((!draft||homePilot)&&attending&&u.searchParams.get('volunteer')==='cleared'&&!(selection.alumni+selection.spouses+selection.kids))notice='Your sign-up was withdrawn.';
     const supportAllowed=!attending&&!!section&&(draft&&!homePilot||!!outside);
     let supporting=supportAllowed&&!!outside?.supporting;
@@ -794,7 +793,7 @@ async function route(req, env, record, setViewer, ctx) {
       sectionSaved:['A','B','C','D'].includes(u.searchParams.get('leaders'))?u.searchParams.get('leaders'):''
     }:null;
     return invitation(stats,section,attending,true,{...c,heroPhoto:photo(c.hero),archive:allowed?choices.photos:[]},draft,{
-      family,selection,notice,isSectionLeader,names:record?volunteerNames(record):{},note:record?.note,sample:demo,homePilot,organizer,supporting,supportAllowed,
+      family,selection,notice,names:record?volunteerNames(record):{},note:record?.note,sample:demo,homePilot,organizer,supporting,supportAllowed,
       previewFields:field('section',section)+field('audience',attending?'attendee':'nonattendee')+field('width',u.searchParams.get('width')==='mobile'?'mobile':'Desktop')
     });
   };
