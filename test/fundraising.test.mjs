@@ -41,6 +41,9 @@ test('fundraising is listed for signed-in classmates; only the three named admin
     assert.match(page,/₹1 crore target/);assert.match(page,/₹25 lakh target/);
     const home=await body(await call('/',cookie));
     assert.match(home,/class="giving-teaser" href="\/fundraising"/);
+    assert.match(home,/Let’s give back together/);
+    assert.doesNotMatch(home,/Two causes|Batch-wide initiative/);
+    assert.match(page,/A pledge of any size is welcome/);
     for(const path of ['/','/people','/reunion']){
       const html=await body(await call(path,cookie));
       const desktop=html.split('<div class="desktop-menu">')[1]?.split('<details class="nav-more">')[0];
