@@ -20,7 +20,7 @@ const hidden=(name,value)=>`<input type="hidden" name="${name}" value="${e(value
 export const fundraisingTeaser=()=>`<a class="giving-teaser" href="/fundraising"><span class="giving-mark" aria-hidden="true"><svg width="23" height="23" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21 3.6 12.6A5.45 5.45 0 0 1 11.3 5l.7.7.7-.7a5.45 5.45 0 0 1 7.7 7.6Z"/></svg></span><div><p class="giving-label">Section Dhoom · Batch-wide initiative</p><h2>Giving back together</h2><p>Two causes. One batch. See where your pledge can make a difference.</p></div><span class="giving-teaser-cta">Explore the causes <span aria-hidden="true">&rsaquo;</span></span></a>`;
 function meter(c,{total=0,donors=0}={}){
   const fraction=Math.min(100,Math.floor(total*100/c.target));
-  return `<a class="giving-meter" href="#${c.id}"><span class="giving-meter-name">${c.name}</span><span class="giving-amount"><strong>${rupees(total)}</strong> <small>of ${targetLabel(c.id)} target</small></span><progress aria-label="${c.name} pledge progress" value="${fraction}" max="100"></progress><span class="giving-meter-caption">${fraction}% of goal pledged</span><span class="giving-donors">${donors} ${donors===1?'donor':'donors'}</span></a>`;
+  return `<a class="giving-meter" href="#${c.id}"><span class="giving-meter-name">${c.name}</span><span class="giving-amount"><strong>${rupees(total)}</strong> <small>pledged · ${targetLabel(c.id)} target</small></span><progress aria-label="${c.name} pledge progress" value="${fraction}" max="100"></progress><span class="giving-meter-caption">${fraction}% of goal pledged</span><span class="giving-donors">${donors} ${donors===1?'donor':'donors'}</span></a>`;
 }
 function pledgeForm(c, own, notice){
   const credit=own?.recognition==='credit';
@@ -40,8 +40,8 @@ function pledgeForm(c, own, notice){
 }
 export function fundraisingPage({totals,own,admin,notice,noticeCause,adminRows=[],adminNotice}){
   const alerts={saved:'Pledge saved. The committee will follow up separately with payment details.',withdrawn:'Your pledge was withdrawn.',stale:'This pledge changed since you opened the page. Review the current details below and try again.',invalid:'Enter a positive whole-rupee amount and choose a recognition option.'};
-  return `<div class="giving-page"><header class="giving-hero"><p class="giving-label">Section Dhoom · IIMA Class of 2006</p><h1>Giving back together.</h1><p>Twenty years later, let’s do something lasting as a batch. Whether or not you’re joining the reunion, you can pledge to either cause or both.</p><p class="giving-next">Choose a cause below. Pledge what feels right. The committee will share payment details separately.</p>
-  <section class="giving-progress" aria-label="Batch pledge progress"><div class="giving-progress-head"><h2>Pledge progress</h2><p>Batch-wide targets · Pledged, not collected</p></div><div class="giving-meters">${causes.map(c=>meter(c,totals[c.id])).join('')}</div></section></header>
+  return `<div class="giving-page"><header class="giving-hero"><p class="giving-label">Section Dhoom · IIMA Class of 2006</p><h1>Giving back together.</h1><p class="giving-intro">Two causes. One batch.</p>
+  <section class="giving-progress" aria-label="Batch pledge progress"><div class="giving-meters">${causes.map(c=>meter(c,totals[c.id])).join('')}</div></section></header>
   ${causes.map((c,i)=>`<section class="giving-cause" id="${c.id}" aria-labelledby="giving-${c.id}">
     <div class="giving-image giving-image-${c.id}">${i===0?'<img src="/campus/arches.webp" alt="Brick arches on the IIM Ahmedabad campus">':'<img src="/fundraising/photos/animal-sanctuary-v1.webp" alt="Dogs gathered around a caretaker at Sharanya’s animal sanctuary" loading="lazy">'}<span>${i===0?'01 / Alma mater':'02 / Animal welfare'}</span></div>
     ${i===1?'<p class="giving-image-credit">Photo: Sharanya Earth Foundation</p>':''}
@@ -153,10 +153,9 @@ export const fundraisingCSS=`
 .giving-label{font:700 .75rem/1.35 var(--mono);text-transform:uppercase;letter-spacing:.12em;color:var(--brick);margin:0 0 .4rem}
 .giving-hero{border-top:4px solid var(--brick-fired);background:var(--tint);border-radius:0 0 18px 18px;padding:clamp(1.2rem,5vw,3.5rem);margin:0 0 1.25rem}
 .giving-page .giving-hero h1{font:650 clamp(2.35rem,6vw,4.45rem)/1.02 var(--serif);margin:.25rem 0 .75rem;letter-spacing:-.05em}
-.giving-hero p:not(.giving-label){max-width:55ch;font-size:1.06rem;margin:.4rem 0}.giving-next{color:var(--muted)}
-@media(min-width:900px){.giving-hero p:not(.giving-label){max-width:86ch}}
-.giving-progress{margin-top:1.4rem;padding-top:1rem;border-top:1px solid var(--line)}.giving-progress-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:.35rem .7rem;margin-bottom:.6rem}
-.giving-progress-head h2{margin:0}.giving-hero .giving-progress-head p:not(.giving-label){margin:0;font-size:.875rem;color:var(--muted)}
+.giving-hero:has(.giving-progress){padding:clamp(.95rem,3.5vw,2.35rem)}
+.giving-hero .giving-intro{color:var(--muted);margin:0}
+.giving-progress{margin-top:.8rem}
 .giving-meters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.7rem}
 .giving-meter{display:grid;gap:.35rem;min-width:0;border:1px solid var(--line);border-radius:14px;padding:clamp(.65rem,2vw,1.15rem);background:var(--paper)}
 .giving-meter:hover{border-color:var(--brick);color:var(--ink)}.giving-meter-name{font-weight:700;line-height:1.15}

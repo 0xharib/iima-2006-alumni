@@ -29,7 +29,8 @@ test('fundraising page and all mutations are limited to the three named members;
   }
   for(const cookie of [owner,sujay,tahseen]){
     const page=await body(await call('/fundraising',cookie));
-    assert.match(page,/Pledged, not collected/);
+    assert.doesNotMatch(page,/Pledged, not collected/);
+    assert.match(page,/pledged · ₹1 crore target/);
     assert.match(page,/₹1 crore target/);assert.match(page,/₹25 lakh target/);
     assert.match(await body(await call('/',cookie)),/class="giving-teaser" href="\/fundraising"/);
   }
