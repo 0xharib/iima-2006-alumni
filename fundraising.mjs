@@ -30,8 +30,8 @@ function pledgeForm(c, own, notice){
     <form action="/fundraising/pledge" method="post">
     ${hidden('cause',c.id)}${hidden('revision',own?.revision)}
     <label>Amount in ₹ <input name="amount" type="number" inputmode="numeric" min="1" step="1" max="100000000" placeholder="e.g. 5000" value="${own?.amount??''}" required></label>
-    <fieldset class="giving-choice"><legend>Recognition</legend><div class="giving-choice-options"><label><input type="radio" name="recognition" value="anonymous"${credit?'':' checked'}> Keep my pledge anonymous to classmates</label>
-    <label><input type="radio" name="recognition" value="credit"${credit?' checked':''}> I’m happy to be credited by name</label></div></fieldset>
+    <fieldset class="giving-choice"><legend>Recognition</legend><div class="giving-choice-options"><label><input type="radio" name="recognition" value="credit"${credit?' checked':''}> I’m happy to be credited by name</label>
+    <label><input type="radio" name="recognition" value="anonymous"${credit?'':' checked'}> Keep my pledge anonymous to classmates</label></div></fieldset>
     <p class="giving-privacy">Fundraising admins can see your name and pledge amount. Sujay and Tahseen will use these details to follow up.</p>
     <button name="action" value="save">${own?'Update pledge':'Save pledge'}</button>
     </form>
@@ -185,6 +185,7 @@ export const fundraisingCSS=`
 .giving-pledge form:has(input[name=recognition][value=credit]:checked) .giving-privacy{display:none}
 .giving-pledge .giving-privacy{font-size:.84rem;color:var(--muted);margin:.48rem 0 .7rem}
 .giving-pledge button,.giving-admin button{margin:0;background:var(--brick);color:var(--on-brick);border:0;min-height:42px}.giving-pledge button:hover,.giving-admin button:hover{background:var(--brick-deep)}
+.giving-pledge form>button[value="save"]{margin-block-start:.85rem}
 .giving-withdraw{margin-top:.5rem}.giving-withdraw summary{cursor:pointer;font-size:.87rem;color:var(--muted);padding:.26rem 0}
 .giving-admin,.giving-committee{padding:1rem}
 .giving-committee{scroll-margin-top:6rem;background:var(--tint)}
