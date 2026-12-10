@@ -15,6 +15,10 @@ const causes = [
 const rupees=value=>'₹'+new Intl.NumberFormat('en-IN').format(value);
 const targetLabel=id=>id==='iima'?'₹1 crore':'₹25 lakh';
 const e=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+const sharanyaDonationUrl='https://sharanyaearth.org/join-us/';
+// D1 rollout: ALTER TABLE fundraising_pledges ADD COLUMN payment_clicked_at INTEGER;
+const paymentClickDate=new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'});
+const paymentClickLabel=at=>at?paymentClickDate.format(at)+' IST':'No click recorded';
 const hidden=(name,value)=>`<input type="hidden" name="${name}" value="${e(value)}">`;
 
 export const fundraisingTeaser=()=>`<a class="giving-teaser" href="/fundraising"><span class="giving-mark" aria-hidden="true"><svg width="23" height="23" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21 3.6 12.6A5.45 5.45 0 0 1 11.3 5l.7.7.7-.7a5.45 5.45 0 0 1 7.7 7.6Z"/></svg></span><div><h2>Let’s give back together</h2><p>Give back to IIMA or help rescued animals get moving again.</p></div><span class="giving-teaser-cta">Make a pledge <span aria-hidden="true">&rsaquo;</span></span></a>`;
@@ -33,12 +37,12 @@ function pledgeForm(c, own, notice){
     <fieldset class="giving-choice"><legend>Recognition</legend><div class="giving-choice-options"><label><input type="radio" name="recognition" value="credit"${credit?' checked':''}> I’m happy to be credited by name</label>
     <label><input type="radio" name="recognition" value="anonymous"${credit?'':' checked'}> Keep my pledge anonymous to classmates</label></div></fieldset>
     <p class="giving-privacy">Fundraising admins can see your name and pledge amount. Sujay and Tahseen will use these details to follow up.</p>
-    <div class="giving-pledge-actions"><button name="action" value="save">${own?'Update pledge':'Save pledge'}</button>${own&&c.id==='sharanya'?`<a class="cta giving-donate" href="https://sharanyaearth.org/join-us/" target="_blank" rel="noopener noreferrer">Donate</a>`:''}</div>
+    <div class="giving-pledge-actions"><button name="action" value="save">${own?'Update pledge':'Save pledge'}</button>${own&&c.id==='sharanya'?`<a class="cta giving-donate" href="/fundraising/sharanya/payment" target="_blank" rel="noopener noreferrer">Donate</a>`:''}</div>
     </form>
     ${own?`<details class="giving-withdraw"><summary>Withdraw pledge</summary><form action="/fundraising/pledge" method="post">${hidden('cause',c.id)}${hidden('revision',own.revision)}<button name="action" value="withdraw">Confirm withdrawal</button></form></details>`:''}
     </div>`;
 }
-export function fundraisingPage({totals,own,admin,notice,noticeCause,adminRows=[],adminNotice}){
+export function fundraisingPage({totals,own,admin,notice,noticeCause,adminRows=[]}){
   const alerts={saved:'Pledge saved. Thank you for giving back. The committee will follow up with payment details.',withdrawn:'Your pledge was withdrawn.',stale:'This pledge changed since you opened the page. Review the current details below and try again.',invalid:'Enter a positive whole-rupee amount and choose a recognition option.'};
   return `<div class="giving-page"><header class="giving-hero"><p class="giving-label">IIMA Class of 2006</p><h1>Let’s give back together</h1><p class="giving-intro">Pick a cause you care about. A pledge of any size is welcome.</p>
   <section class="giving-progress" aria-label="Batch pledge progress"><div class="giving-meters">${causes.map(c=>meter(c,totals[c.id])).join('')}</div></section></header>
@@ -55,22 +59,20 @@ export function fundraisingPage({totals,own,admin,notice,noticeCause,adminRows=[
       <figcaption><strong>Meet Jimmy Joy.</strong> When his hind legs could no longer support him, the team made him a small cart so he could run again. <a class="giving-source" target="_blank" rel="noopener noreferrer" href="https://sharanyaearth.org/jimmy-joy/">Read his story</a>. <small>Photo: Sharanya Earth Foundation</small></figcaption>
     </figure>
     <a class="giving-source" target="_blank" rel="noopener noreferrer" href="https://sharanyaearth.org/about/">Explore Sharanya’s work</a>`}
-    </div>${pledgeForm(c,own[c.id],noticeCause===c.id&&Object.hasOwn(alerts,notice)?(c.id==='sharanya'&&notice==='saved'?'Thank you for pledging to Sharanya Earth Foundation. <a class="cta giving-donate-confirm" href="https://sharanyaearth.org/join-us/" target="_blank" rel="noopener noreferrer" aria-label="Complete your payment on Sharanya Earth’s website (opens in a new tab)">Complete your payment <span aria-hidden="true">↗</span></a>':alerts[notice]):null)}</div></section>`).join('')}
-    ${admin?fundraisingAdminPanel(adminRows,adminNotice,true):''}</div>`;
+    </div>${pledgeForm(c,own[c.id],noticeCause===c.id&&Object.hasOwn(alerts,notice)?(c.id==='sharanya'&&notice==='saved'?'Thank you for pledging to Sharanya Earth Foundation. <a class="cta giving-donate-confirm" href="/fundraising/sharanya/payment" target="_blank" rel="noopener noreferrer" aria-label="Complete your payment on Sharanya Earth’s website (opens in a new tab)">Complete your payment <span aria-hidden="true">↗</span></a>':alerts[notice]):null)}</div></section>`).join('')}
+    ${admin?fundraisingAdminPanel(adminRows):''}</div>`;
 }
-export function fundraisingAdminPage(rows,notice){
-  return `<div class="giving-page"><header class="giving-hero"><p class="giving-label">Fundraising committee</p><h1>Pledge follow-up</h1><a class="cta" href="/fundraising#fundraising-admin">Back to fundraising</a></header>${fundraisingAdminPanel(rows,notice,false)}</div>`;
+export function fundraisingAdminPage(rows){
+  return `<div class="giving-page"><header class="giving-hero"><p class="giving-label">Fundraising committee</p><h1>Fundraising admin</h1><a class="cta" href="/fundraising#fundraising-admin">Back to fundraising</a></header>${fundraisingAdminPanel(rows)}</div>`;
 }
-function fundraisingAdminPanel(rows,notice,inline){
+function fundraisingAdminPanel(rows){
   return `<section class="giving-committee" id="fundraising-admin" aria-labelledby="fundraising-admin-title">
   <div class="giving-admin-head"><div><h2 id="fundraising-admin-title">Fundraising admin</h2><p>Sujay and Tahseen coordinate pledge follow-up.</p></div>
   <a class="cta giving-export" href="/fundraising/admin/pledges.xlsx">Download Excel</a></div>
-  ${notice==='saved'?'<p class="giving-notice" role="status">Follow-up status updated.</p>':notice==='stale'?'<p class="giving-notice" role="status">That pledge changed. Review the list and try again.</p>':''}
-  ${causes.map(c=>{const entries=rows.filter(row=>row.cause===c.id);return `<section class="giving-admin" aria-label="${c.name} pledges"><h2>${c.name}</h2><p>${entries.length} ${entries.length===1?'pledge':'pledges'} · ${rupees(entries.reduce((sum,row)=>sum+row.amount,0))} pledged</p>
+  ${causes.map(c=>{const entries=rows.filter(row=>row.cause===c.id);return `<section class="giving-admin" aria-label="${c.name} pledges"><h2>${c.name}</h2><p>${entries.length} ${entries.length===1?'pledge':'pledges'} · ${rupees(entries.reduce((sum,row)=>sum+row.amount,0))} pledged</p>${c.id==='sharanya'?'<p class="giving-click-summary"><strong>'+entries.filter(row=>row.payment_clicked_at).length+' of '+entries.length+' clicked the payment link.</strong> A click doesn’t confirm payment.</p>':''}
   ${entries.length?`<ul>${entries.map(row=>`<li><div><strong><a href="/people/${row.member}">${e(row.name)}</a></strong><span>${e(row.email||'No email on file')}</span></div>
     <div><strong>${rupees(row.amount)}</strong><span>${row.recognition==='credit'?'May be credited':'Anonymous to classmates'}</span></div>
-    <div><span>${row.contacted_at?'Contacted':'Needs follow-up'}</span><form method="post" action="/fundraising/admin">${inline?hidden('return','page'):''}${hidden('cause',c.id)}${hidden('member',row.member)}${hidden('revision',row.revision)}
-    <button name="action" value="${row.contacted_at?'reopen':'contacted'}">${row.contacted_at?'Reopen follow-up':'Mark contacted'}</button></form></div></li>`).join('')}</ul>`:'<p>No pledges yet.</p>'}</section>`;}).join('')}</section>`;
+    ${c.id==='sharanya'?'<div class="giving-click-status"><strong>'+(row.payment_clicked_at?'Payment link clicked':'No click recorded')+'</strong>'+(row.payment_clicked_at?'<span>Last click: '+e(paymentClickLabel(row.payment_clicked_at))+'</span>':'')+'</div>':''}</li>`).join('')}</ul>`:'<p>No pledges yet.</p>'}</section>`;}).join('')}</section>`;
 }
 export async function fundraisingRoute({req,u,member,one,all,show,redirect,missing}){
   if(!member?.id)return missing();
@@ -83,15 +85,30 @@ export async function fundraisingRoute({req,u,member,one,all,show,redirect,missi
       headers:{'Content-Type':'image/webp','Cache-Control':'private, no-store'}
     });
   }
-  const adminRows=()=>all(`SELECT p.*,r.name,c.email FROM fundraising_pledges p JOIN roster r ON r.id=p.member
-      LEFT JOIN reminder_contacts c ON c.batchmate_id=p.member ORDER BY p.contacted_at IS NOT NULL,p.updated DESC,r.name`);
+  if(path==='/fundraising/sharanya/payment'){
+    if(req.method!=='GET')return missing();
+    const {headers}=req;
+    const mode=headers.get('Sec-Fetch-Mode');
+    const site=headers.get('Sec-Fetch-Site');
+    const purpose=(headers.get('Sec-Purpose')||'')+' '+(headers.get('Purpose')||'');
+    const activated=!/prefetch|prerender/i.test(purpose)&&(!site||site==='same-origin')&&(!mode||(mode==='navigate'&&headers.get('Sec-Fetch-User')==='?1'));
+    if(activated){
+      try { await one(`UPDATE fundraising_pledges SET payment_clicked_at=MAX(COALESCE(payment_clicked_at,0),?)
+        WHERE member=? AND cause='sharanya' RETURNING member`,Date.now(),me); }
+      catch { console.error('Could not record Sharanya payment link click'); }
+    }
+    return redirect(sharanyaDonationUrl,{'Cache-Control':'no-store','Referrer-Policy':'no-referrer'});
+  }
+  const adminRows=()=>all(`SELECT p.member,p.cause,p.amount,p.recognition,p.payment_clicked_at,r.name,c.email
+      FROM fundraising_pledges p JOIN roster r ON r.id=p.member
+      LEFT JOIN reminder_contacts c ON c.batchmate_id=p.member ORDER BY p.updated DESC,r.name`);
   if(path==='/fundraising/admin/pledges.xlsx'){
     if(post||!admin)return missing();
-    const rows=await all(`SELECT r.name,p.cause,p.amount,p.recognition,p.contacted_at
+    const rows=await all(`SELECT r.name,p.cause,p.amount,p.recognition,p.payment_clicked_at
       FROM fundraising_pledges p JOIN roster r ON r.id=p.member ORDER BY p.cause,r.name,p.member`);
-    const workbook=pledgeWorkbook([['Donor','Cause','Pledged amount (INR)','Recognition','Follow-up'],
+    const workbook=pledgeWorkbook([['Donor','Cause','Pledged amount (INR)','Recognition','Sharanya payment link last clicked (IST)'],
       ...rows.map(row=>[row.name,causes.find(c=>c.id===row.cause)?.name,row.amount,row.recognition==='credit'?'May be credited':'Anonymous to classmates',
-        row.contacted_at?'Contacted':'Needs follow-up'])]);
+        row.cause==='sharanya'?paymentClickLabel(row.payment_clicked_at):''])]);
     return new Response(workbook,{headers:{
       'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       'Content-Disposition':'attachment; filename="section-dhoom-pledges.xlsx"',
@@ -104,27 +121,16 @@ export async function fundraisingRoute({req,u,member,one,all,show,redirect,missi
       all('SELECT cause,amount,recognition,revision FROM fundraising_pledges WHERE member=?',me),admin?adminRows():[]
     ]);
     return show('Giving back together',fundraisingPage({totals:Object.fromEntries(totals.map(row=>[row.cause,row])),
-      own:Object.fromEntries(own.map(row=>[row.cause,row])),admin,notice:u.searchParams.get('result'),noticeCause:u.searchParams.get('cause'),adminRows:rows,adminNotice:u.searchParams.get('followup')}));
+      own:Object.fromEntries(own.map(row=>[row.cause,row])),admin,notice:u.searchParams.get('result'),noticeCause:u.searchParams.get('cause'),adminRows:rows}));
   }
   if(path!=='/fundraising/pledge'&&path!=='/fundraising/admin')return missing();
   if(path==='/fundraising/admin'&&!admin)return missing();
-  if(!post){
-    if(path!=='/fundraising/admin')return missing();
-    return show('Pledge follow-up',fundraisingAdminPage(await adminRows(),u.searchParams.get('result')));
-  }
+  if(path==='/fundraising/admin')return post?missing():show('Fundraising admin',fundraisingAdminPage(await adminRows()));
+  if(!post)return missing();
   let f;
   try {f=await req.formData();}catch{return new Response('Invalid form',{status:400});}
   const cause=f.get('cause'), action=f.get('action'), rev=f.get('revision');
   if(!causes.some(c=>c.id===cause)||typeof rev!=='string'||(rev&&!/^[a-f0-9-]{36}$/.test(rev)))return new Response('Invalid form',{status:400});
-  if(path==='/fundraising/admin'){
-    const memberId=f.get('member');
-    if(!rev||!/^\d{1,8}$/.test(memberId)||!['contacted','reopen'].includes(action))return new Response('Invalid form',{status:400});
-    const valid=await one(`UPDATE fundraising_pledges SET contacted_at=?,contacted_by=?,revision=?
-      WHERE member=? AND cause=? AND revision=? RETURNING member`,action==='contacted'?Date.now():null,
-      action==='contacted'?me:null,crypto.randomUUID(),Number(memberId),cause,rev);
-    const result=valid?'saved':'stale';
-    return redirect(f.get('return')==='page'?'/fundraising?followup='+result+'#fundraising-admin':'/fundraising/admin?result='+result);
-  }
   if(action==='withdraw'){
     const row=await one('DELETE FROM fundraising_pledges WHERE member=? AND cause=? AND revision=? RETURNING member',me,cause,rev);
     return redirect('/fundraising?result='+(row?'withdrawn':'stale')+'&cause='+cause+'#pledge-'+cause);
@@ -184,7 +190,7 @@ export const fundraisingCSS=`
 .giving-choice input[type=radio]{width:1.05rem;height:1.05rem;flex:0 0 1.05rem;accent-color:var(--brick);padding:0;margin:.24rem 0 0}
 .giving-pledge form:has(input[name=recognition][value=credit]:checked) .giving-privacy{display:none}
 .giving-pledge .giving-privacy{font-size:.84rem;color:var(--muted);margin:.48rem 0 .7rem}
-.giving-pledge button,.giving-admin button{margin:0;background:var(--brick);color:var(--on-brick);border:0;min-height:42px}.giving-pledge button:hover,.giving-admin button:hover{background:var(--brick-deep)}
+.giving-pledge button{margin:0;background:var(--brick);color:var(--on-brick);border:0;min-height:42px}.giving-pledge button:hover{background:var(--brick-deep)}
 .giving-pledge-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.55rem;margin-block-start:.85rem}
 .giving-pledge-actions .giving-donate{display:inline-flex;align-items:center;justify-content:center;min-height:42px;box-sizing:border-box;border:1px solid var(--line);background:var(--paper);color:var(--ink);text-decoration:none;padding:.45rem .85rem;border-radius:8px}
 .giving-pledge-actions .giving-donate:hover{border-color:var(--brick);color:var(--brick)}
@@ -192,10 +198,11 @@ export const fundraisingCSS=`
 .giving-admin,.giving-committee{padding:1rem}
 .giving-committee{scroll-margin-top:6rem;background:var(--tint)}
 .giving-admin-head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.6rem;margin:0 0 .8rem}
+.giving-click-status span,.giving-click-summary{color:var(--muted);font-size:.86rem}
 .giving-admin-head h2{margin:0}.giving-admin-head p{color:var(--muted);font-size:.9rem}.giving-export{white-space:nowrap;border:1px solid var(--line)}
 .giving-committee .giving-admin:last-child{margin-bottom:0}.giving-admin h2,.giving-admin p,.giving-committee p{margin:.15rem 0}
-.giving-admin ul{margin:.7rem 0 0;padding:0;list-style:none}.giving-admin li{border-top:1px solid var(--line);padding:.7rem 0;display:grid;grid-template-columns:1.15fr 1fr minmax(125px,auto);gap:.45rem;align-items:start;overflow-wrap:anywhere}
-.giving-admin li span{display:block;color:var(--muted);font-size:.83rem}.giving-admin li form{margin-top:.25rem}
+.giving-admin ul{margin:.7rem 0 0;padding:0;list-style:none}.giving-admin li{border-top:1px solid var(--line);padding:.7rem 0;display:grid;grid-template-columns:1.15fr 1fr;gap:.45rem;align-items:start;overflow-wrap:anywhere}
+.giving-admin li span{display:block;color:var(--muted);font-size:.83rem}.giving-admin li:has(.giving-click-status){grid-template-columns:1.15fr 1fr minmax(125px,auto)}
 .giving-notice{padding:.72rem .8rem;margin:.35rem 0 .75rem;background:var(--paper);border:1px solid var(--brick);border-radius:8px}
 .giving-notice .giving-donate-confirm{display:flex;gap:.4em;width:fit-content;max-width:100%;box-sizing:border-box;min-height:44px;align-items:center;justify-content:center;margin:.65rem 0 0;padding:.5rem .9rem;background:var(--brick);color:var(--on-brick);border-radius:8px;text-decoration:none;text-align:center}
 .giving-notice .giving-donate-confirm:hover{background:var(--brick-deep);color:var(--on-brick)}
@@ -205,5 +212,5 @@ export const fundraisingCSS=`
 .giving-teaser-cta{justify-self:start;border-radius:999px;padding:.43rem .85rem;background:var(--brick);color:var(--on-brick);font-size:.89rem;font-weight:700;white-space:nowrap}
 .giving-mark{display:grid;place-items:center;width:2.8rem;height:2.8rem;border-radius:50%;background:var(--brick-wash);color:var(--brick);font-size:1.6rem}
 @media(max-width:680px){.giving-cause-grid{grid-template-columns:1fr}.giving-amount small{font-size:.74rem}.giving-amount-large strong{font-size:clamp(.83rem,2.5vw,1.05rem)}.giving-meter-name{min-height:2.3em}.giving-teaser{gap:.55rem .7rem;grid-template-columns:auto minmax(0,1fr)}.giving-teaser-cta{grid-column:2}}
-@media(max-width:480px){.giving-admin li{grid-template-columns:1fr 1fr}.giving-admin li>div:last-child{grid-column:1/-1}}
+@media(max-width:480px){.giving-admin li:has(.giving-click-status){grid-template-columns:1fr 1fr}.giving-admin li>.giving-click-status{grid-column:1/-1}}
 `;
