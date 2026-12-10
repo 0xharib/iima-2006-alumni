@@ -5,6 +5,8 @@
 // counts far more than a class photo. A member's view of the batch is a softmax over raw scores ("share of your
 // crowd", one-directional), with one temperature for the whole batch.
 
+import { isMemorial } from './memorial.mjs';
+
 export const galaxyMode = env => ['off','admin','on'].includes(env?.GALAXY) ? env.GALAXY : 'off';
 
 export const RINGS = [{name:'Inner circle', upTo:5}, {name:'Your gang', upTo:15}, {name:'Familiar faces', upTo:40}];
@@ -83,4 +85,48 @@ export function calibrateTemperature(pairs, n) {
     if (median(mid) > 0.5) lo = mid; else hi = mid;
   }
   return (lo + hi) / 2;
+}
+
+// ---- Who is in which photo -------------------------------------------------------------------------------------
+// Must match photosOfYou() in faces.mjs exactly (test/galaxy-membership.test.mjs checks this for every member):
+// photo tags on visible posts, plus a memory-level tag on a memory with exactly one photo, minus "Not me".
+// Kept self-contained: faces.mjs imports this module.
+
+
+const VISIBLE = 'p.hidden=0 AND (p.topic IS NULL OR EXISTS(SELECT 1 FROM topics t WHERE t.id=p.topic AND t.hidden=0))';
+const PEOPLE = `SELECT r.id FROM roster r WHERE NOT EXISTS(SELECT 1 FROM members m WHERE m.id=r.id AND m.suspended=1)`;
+const SHOWN = `shown AS (
+    SELECT p.id AS post,'post/'||a.id AS media FROM posts p JOIN active_uploads a ON a.post=p.id WHERE ${VISIBLE}
+    UNION ALL
+    SELECT p.id,'legacy/'||p.id||'/'||ROW_NUMBER() OVER(PARTITION BY p.id ORDER BY ph.object_key)
+      FROM posts p JOIN photos ph ON ph.submission=p.origin WHERE ${VISIBLE})`;
+const MEMBERSHIP = `WITH ${SHOWN},
+  single AS (SELECT post,min(media) AS media FROM shown GROUP BY post HAVING count(*)=1),
+  about AS (
+    SELECT p.id AS post,p.subject AS member FROM posts p
+      WHERE p.subject IS NOT NULL AND NOT EXISTS(SELECT 1 FROM muted_subjects ms WHERE ms.post=p.id)
+    UNION SELECT ma.post,CAST(ma.target AS INTEGER) FROM memory_about ma
+      WHERE ma.kind='person' AND NOT EXISTS(SELECT 1 FROM muted_subjects ms WHERE ms.post=ma.post)
+    UNION SELECT t.post,t.member FROM tags t WHERE t.status='accepted'),
+  memory AS (SELECT s.media,a.member FROM single s JOIN about a ON a.post=s.post
+    WHERE NOT EXISTS(SELECT 1 FROM face_matches fm WHERE fm.media=s.media AND fm.member=a.member AND fm.state='removed')),
+  tagged AS (SELECT pt.media,CAST(pt.target AS INTEGER) AS member FROM active_photo_tags pt JOIN posts p ON p.id=pt.post
+    WHERE pt.kind='person' AND ${VISIBLE})
+  SELECT x.media,x.member FROM (SELECT media,member FROM tagged UNION SELECT media,member FROM memory) x
+  WHERE x.member IN (${PEOPLE}) ORDER BY x.media,x.member`;
+
+const all = async (db, query, ...args) => (await db.prepare(query).bind(...args).all()).results;
+
+export async function photoMembership(db) {
+  return (await all(db, MEMBERSHIP)).map(r => ({media: r.media, member: Number(r.member)}));
+}
+
+export async function galaxyPeople(db) {
+  return (await all(db, `SELECT r.id,r.name,r.nickname,r.dorm FROM roster r WHERE r.id IN (${PEOPLE}) ORDER BY r.id`))
+    .map(r => ({id: Number(r.id), name: r.name, nickname: r.nickname, dorm: r.dorm, memorial: isMemorial(r.name)}));
+}
+
+export async function albumTitles(db) {
+  return new Map((await all(db, `WITH ${SHOWN} SELECT s.media,a.title FROM shown s JOIN memory_albums a ON a.post=s.post`))
+    .map(r => [r.media, r.title]));
 }
