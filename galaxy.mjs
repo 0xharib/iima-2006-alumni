@@ -137,18 +137,38 @@ export async function albumTitles(db) {
 // A small deterministic hash, for offsets that must not change between runs.
 const jitter = id => { let h = 2166136261; for (const c of String(id)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return ((h >>> 0) % 1000) / 1000; };
 
-// Force-directed layout in the unit square. Pull grows with raw closeness, everyone repels everyone, and a light
-// pull to the centre keeps people with no photos on the map. Starting from `previous` (an earlier result) keeps the
-// galaxy steady between runs; a new person starts beside their closest batchmate.
-export function layoutGalaxy(ids, pairs, previous) {
-  const n = ids.length;
-  if (!n) return {};
+// Force-directed layout in the unit square. Pull grows with raw closeness and everyone repels everyone. Only people
+// sharing a photo with someone take part; they fill a disc of radius CORE in the middle. People with no shared photo sit evenly
+// on a rim (radius RIM) so they never squeeze the rest. Starting from `previous` (an earlier result) keeps the galaxy
+// steady between runs; a newly connected person starts beside their closest batchmate.
+const RIM = 0.46, CORE = 0.4;
+export function layoutGalaxy(allIds, pairs, previous) {
+  const out = {};
+  if (!allIds.length) return out;
+  const degree = new Map();
+  for (const [i, j] of pairs) { degree.set(i, (degree.get(i) || 0) + 1); degree.set(j, (degree.get(j) || 0) + 1); }
+  const loners = allIds.filter((_, i) => !degree.get(i)).sort((a, b) => a - b);
+  loners.forEach((id, k) => {
+    const a = -Math.PI / 2 + 2 * Math.PI * (k + 0.5) / loners.length;
+    out[id] = [Math.round((0.5 + RIM * Math.cos(a)) * 1e4) / 1e4, Math.round((0.5 + RIM * Math.sin(a)) * 1e4) / 1e4];
+  });
+  const keep = allIds.map((_, i) => i).filter(i => degree.get(i));
+  const n = keep.length;
+  if (!n) return out;
+  const local = new Map(keep.map((i, k) => [i, k])), ids = keep.map(i => allIds[i]);
+  const links = pairs.map(([i, j, photos, raw]) => [local.get(i), local.get(j), photos, raw]);
+
   const x = new Float64Array(n), y = new Float64Array(n), placed = new Array(n).fill(false);
   const adj = Array.from({length: n}, () => []);
   let maxRaw = 0;
-  for (const [i, j, , raw] of pairs) { adj[i].push([j, raw]); adj[j].push([i, raw]); maxRaw = Math.max(maxRaw, raw); }
+  for (const [i, j, , raw] of links) { adj[i].push([j, raw]); adj[j].push([i, raw]); maxRaw = Math.max(maxRaw, raw); }
   let known = 0;
-  ids.forEach((id, i) => { const p = previous?.[id]; if (p) { x[i] = p[0]; y[i] = p[1]; placed[i] = true; known++; } });
+  const old = new Array(n).fill(false);
+  ids.forEach((id, i) => {
+    const p = previous?.[id];
+    // A position on the rim belonged to someone with no photos then: start them afresh beside their closest batchmate.
+    if (p && Math.hypot(p[0] - 0.5, p[1] - 0.5) <= CORE + 1e-3) { x[i] = p[0]; y[i] = p[1]; placed[i] = old[i] = true; known++; }
+  });
   for (let progress = true; progress;) {
     progress = false;
     for (let i = 0; i < n; i++) {
@@ -163,17 +183,26 @@ export function layoutGalaxy(ids, pairs, previous) {
       const i = placed.indexOf(false);
       if (i < 0) break;
       const a = 2 * Math.PI * i / n + jitter(ids[i]) * 0.1;
-      x[i] = 0.5 + 0.4 * Math.cos(a); y[i] = 0.5 + 0.4 * Math.sin(a);
+      x[i] = 0.5 + 0.3 * Math.cos(a); y[i] = 0.5 + 0.3 * Math.sin(a);
       placed[i] = progress = true;
     }
   }
-  const k = 0.6 / Math.sqrt(n);
-  // With nobody new, each run may move a person at most ~0.03 in total: the galaxy drifts, it never jumps.
-  const warm = known === n ? 0.0002 : known ? 0.03 : 0.1;
+  const pull = raw => 0.2 + 0.8 * Math.log1p(raw) / Math.log1p(maxRaw || 1);
+  // Natural spacing. On later runs the map was fitted to the disc, so read the spacing back from it (a link at rest
+  // has d^3 = k^3 / pull): otherwise a newcomer would be flung away from a map that is tighter than k expects.
+  let k = 0.5 / Math.sqrt(n);
+  if (known) {
+    const est = links.filter(([i, j]) => old[i] && old[j]).map(([i, j, , raw]) => Math.hypot(x[i] - x[j], y[i] - y[j]) * Math.cbrt(pull(raw)))
+      .filter(v => v > 0).sort((a, b) => a - b);
+    if (est.length) k = est[Math.floor(est.length / 2)];
+  }
+  // Someone already on the map moves at most ~0.03 per run: the galaxy drifts, it never jumps. Newcomers (and
+  // everyone on the first run) move freely.
+  const settle = known ? 0.03 : 0.1, drift = 0.0002;
   const steps = 300;
   const dx = new Float64Array(n), dy = new Float64Array(n);
   for (let step = 0; step < steps; step++) {
-    const temp = warm * (1.02 - step / steps);
+    const cool = 1.02 - step / steps;
     dx.fill(0); dy.fill(0);
     for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
       let ex = x[i] - x[j], ey = y[i] - y[j], d = Math.hypot(ex, ey);
@@ -181,28 +210,29 @@ export function layoutGalaxy(ids, pairs, previous) {
       const f = k * k / d;
       dx[i] += ex / d * f; dy[i] += ey / d * f; dx[j] -= ex / d * f; dy[j] -= ey / d * f;
     }
-    for (const [i, j, , raw] of pairs) {
+    for (const [i, j, , raw] of links) {
       const ex = x[i] - x[j], ey = y[i] - y[j], d = Math.hypot(ex, ey) || 1e-4;
-      const f = d * d / k * (0.2 + 0.8 * Math.log1p(raw) / Math.log1p(maxRaw || 1));
+      const f = d * d / k * pull(raw);
       dx[i] -= ex / d * f; dy[i] -= ey / d * f; dx[j] += ex / d * f; dy[j] += ey / d * f;
     }
     for (let i = 0; i < n; i++) {
       dx[i] += (0.5 - x[i]) * k; dy[i] += (0.5 - y[i]) * k;
       const d = Math.hypot(dx[i], dy[i]);
+      const temp = (old[i] ? drift : settle) * cool;
       if (d > 0) { const s = Math.min(d, temp) / d; x[i] += dx[i] * s; y[i] += dy[i] * s; }
     }
   }
-  // Fit to [0.02, 0.98], same scale on both axes.
-  let x0 = Math.min(...x), x1 = Math.max(...x), y0 = Math.min(...y), y1 = Math.max(...y);
-  const span = Math.max(x1 - x0, y1 - y0);
-  // A warm start with nobody new is clamped rather than rescaled, so its small drift is not amplified.
-  const fits = known === n || (x0 >= 0.02 && y0 >= 0.02 && x1 <= 0.98 && y1 <= 0.98);
-  const scale = fits ? 1 : span > 0 ? 0.96 / span : 1;
-  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-  const out = {};
+  // First run: fit into a disc of radius CORE around the centre, inside the rim. Later runs: pull anyone outside the
+  // disc back to its edge rather than rescaling, so nobody else moves.
+  const median = v => { const a = Array.from(v).sort((p, q) => p - q); return a[Math.floor(a.length / 2)]; };
+  const cx = median(x), cy = median(y);   // the crowd's middle, not the bounding box's: outliers cannot drag it
+  // The scale comes from the 90th-percentile distance, so one weakly tied person far out cannot shrink everyone.
+  const dists = Array.from({length: n}, (_, i) => Math.hypot(x[i] - cx, y[i] - cy)).sort((a, b) => a - b);
+  const reach = dists[Math.min(n - 1, Math.floor(n * 0.9))];
+  const fit = known === 0, scale = reach > 0 ? CORE / reach : 1;
+  const inside = (px, py) => { const r = Math.hypot(px - 0.5, py - 0.5), s = r > CORE ? CORE / r : 1; return [0.5 + (px - 0.5) * s, 0.5 + (py - 0.5) * s]; };
   ids.forEach((id, i) => {
-    const clamp = v => Math.min(0.98, Math.max(0.02, v));
-    const px = fits ? clamp(x[i]) : 0.5 + (x[i] - cx) * scale, py = fits ? clamp(y[i]) : 0.5 + (y[i] - cy) * scale;
+    const [px, py] = fit ? inside(0.5 + (x[i] - cx) * scale, 0.5 + (y[i] - cy) * scale) : inside(x[i], y[i]);
     out[id] = [Math.round(px * 1e4) / 1e4, Math.round(py * 1e4) / 1e4];
   });
   return out;
@@ -235,35 +265,45 @@ export function findGroups(ids, pairs, previous, label) {
   lab.forEach((l, i) => { if (!byLabel.has(l)) byLabel.set(l, []); byLabel.get(l).push(ids[i]); });
   const found = [...byLabel.values()].filter(m => m.length >= 3).map(m => m.sort((a, b) => a - b))
     .sort((a, b) => a[0] - b[0]);
-  const used = new Set(), out = [];
-  for (const members of found) {
+  const used = new Set(), taken = new Set(), out = found.map(members => {
     const set = new Set(members);
     const old = (previous || []).find(g => !used.has(g.id) && g.members.filter(m => set.has(m)).length * 2 > g.members.length);
-    if (old) { used.add(old.id); out.push({id: old.id, name: old.name, members}); continue; }
-    let id = 'g' + members[0];
-    while (used.has(id) || (previous || []).some(g => g.id === id)) id += '-';
-    used.add(id);
-    out.push({id, name: label(members), members});
+    if (!old) return {members};
+    used.add(old.id); taken.add(old.name);
+    return {id: old.id, name: old.name, members};
+  });
+  for (const g of out) {
+    if (g.id) continue;
+    let id = 'g' + g.members[0];
+    while (used.has(id) || (previous || []).some(p => p.id === id)) id += '-';
+    used.add(id); g.id = id;
+    g.name = label(g.members, taken); taken.add(g.name);
   }
-  return out;
+  return out.map(({id, name, members}) => ({id, name, members}));
 }
 
 // "The D-14 gang" when most of the group shares a dorm; else "The Placecom crew" after the album with the most
 // photos shared by two or more of them (titles over 24 characters are skipped); else the most connected member's
-// nickname (or first name): "Ravi's gang".
-export function groupLabel(members, people, albums, raw) {
+// nickname (or first name): "Ravi's gang". A name in `taken` falls through to the next rule; if all are taken, the
+// first gets a numeral ("The D-14 gang II").
+export function groupLabel(members, people, albums, raw, taken = new Set()) {
+  const options = [];
   const dorms = new Map();
   for (const m of members) { const d = String(people.get(m)?.dorm || '').trim(); if (d) dorms.set(d, (dorms.get(d) || 0) + 1); }
   const dorm = [...dorms].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0];
-  if (dorm && dorm[1] * 2 > members.length) return `The ${dorm[0]} gang`;
+  if (dorm && dorm[1] * 2 > members.length) options.push(`The ${dorm[0]} gang`);
   const album = [...(albums || new Map())].filter(([t]) => String(t).trim() && String(t).trim().length <= 24)
     .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0];
-  if (album) return `The ${String(album[0]).trim()} crew`;
+  if (album) options.push(`The ${String(album[0]).trim()} crew`);
   const strength = m => members.reduce((s, o) => o === m ? s : s + raw(m, o), 0);
   const hub = [...members].sort((a, b) => strength(b) - strength(a) || a - b)[0];
   const p = people.get(hub) || {};
   const nick = String(p.nickname || '').trim() || String(p.name || '').trim().split(/\s+/)[0] || 'Someone';
-  return `${nick}'s gang`;
+  options.push(`${nick}'s gang`);
+  const free = options.find(o => !taken.has(o));
+  if (free) return free;
+  for (const n of ['II','III','IV','V','VI','VII','VIII','IX','X']) if (!taken.has(options[0] + ' ' + n)) return options[0] + ' ' + n;
+  for (let k = 11; ; k++) if (!taken.has(options[0] + ' ' + k)) return options[0] + ' ' + k;
 }
 
 // ---- The snapshot: one JSON object in R2 -----------------------------------------------------------------------
@@ -337,13 +377,13 @@ export async function refreshGalaxy(env, {force = false, now = Date.now()} = {})
     const rawOf = new Map(pairs.map(([i, j, , raw]) => [ids[i] + ',' + ids[j], raw]));
     const raw = (a, b) => rawOf.get(Math.min(a, b) + ',' + Math.max(a, b)) || 0;
     const byId = new Map(people.map(p => [p.id, p]));
-    const label = members => {
+    const label = (members, taken) => {
       const set = new Set(members), albums = new Map();
       for (const [media, list] of inPhoto) {
         const title = titles.get(media);
         if (title && list.filter(m => set.has(m)).length >= 2) albums.set(title, (albums.get(title) || 0) + 1);
       }
-      return groupLabel(members, byId, albums, raw);
+      return groupLabel(members, byId, albums, raw, taken);
     };
     const groups = findGroups(ids, pairs, previous?.groups || null, label);
 
@@ -364,6 +404,8 @@ export async function refreshGalaxy(env, {force = false, now = Date.now()} = {})
 const ranked = snapshot => snapshot.input === 'affinity' ? affinityPairs(snapshot.pairs, snapshot.people.length) : snapshot.pairs;
 
 // Ring for a 1-based rank: 0 inner circle, 1 your gang, 2 familiar faces, 3 further out.
+// Smallest distance between two star centres in a ring (unit square), so portraits never overlap.
+const STAR_GAP = [0.085, 0.065, 0.05];
 const ringOf = rank => { const k = RINGS.findIndex(r => rank <= r.upTo); return k < 0 ? 3 : k; };
 const radiusOf = rank => {
   const ring = ringOf(rank), from = ring ? RINGS[ring - 1].upTo + 1 : 1;
@@ -397,8 +439,27 @@ export function viewerSlice(snapshot, me) {
     const items = sectors.get(key), width = room * items.length / Math.max(1, list.length);
     items.forEach((item, k) => placed.set(item.person.id, angle + width * (k + 0.5) / items.length));
     const g = (snapshot.groups || []).find(x => x.id === key);
-    if (g) groups.push({id: g.id, name: g.name, angle: Math.round((angle + width / 2) * 1e4) / 1e4, count: items.length});
+    if (g && items.length >= 3) groups.push({id: g.id, name: g.name, angle: Math.round((angle + width / 2) * 1e4) / 1e4, count: items.length});
     angle += width + gap;
+  }
+
+  // Within each ring, spread people apart along the circle (keeping their order) so no two stars overlap.
+  for (let ring = 0; ring < 3; ring++) {
+    const members = list.filter(i => ringOf(i.rank) === ring).map(i => ({id: i.person.id, a: placed.get(i.person.id)}))
+      .sort((p, q) => p.a - q.a);
+    const m = members.length;
+    if (m < 2) continue;
+    const r0 = [0.15, 0.25, 0.35][ring], sep = Math.min(2 * Math.PI / m, 2 * Math.asin(Math.min(1, STAR_GAP[ring] / (2 * r0))) + 0.01);
+    for (let round = 0; round < 500; round++) {
+      let moved = false;
+      for (let k = 0; k < m; k++) {
+        const p = members[k], q = members[(k + 1) % m];
+        const gapNow = q.a - p.a + (k === m - 1 ? 2 * Math.PI : 0);
+        if (gapNow < sep - 1e-9) { const push = (sep - gapNow) / 2 + 1e-6; p.a -= push; q.a += push; moved = true; }
+      }
+      if (!moved) break;
+    }
+    for (const p of members) placed.set(p.id, p.a);
   }
 
   // Lines: two people within the viewer's rings who are each in the other's top 5 by raw closeness.

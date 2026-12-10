@@ -35,7 +35,9 @@ test('a new person starts beside their closest batchmate', () => {
   const before = layoutGalaxy(ids, pairs, null);
   const ids2 = [...ids, 14], pairs2 = [...pairs, [at(1), 13, 3, 3]];
   const after = layoutGalaxy(ids2, pairs2, before);
-  assert.ok(dist(after, 14, 1) < 0.15, 'distance ' + dist(after, 14, 1));
+  // It joins its batchmate's part of the galaxy, not someone else's.
+  for (const other of [6, 7, 8, 9, 10, 11, 12, 13]) assert.ok(dist(after, 14, 1) < dist(after, 14, other), 'nearer ' + other);
+  for (const id of ids) assert.ok(Math.hypot(before[id][0] - after[id][0], before[id][1] - after[id][1]) < 0.05, 'old ' + id + ' moved');
 });
 
 test('layout copes with nobody and with one person', () => {
@@ -92,4 +94,32 @@ test('labels: a long album title falls through to the nickname of the most conne
   assert.equal(groupLabel([1,2,3], people(['D1','D2','D3']), long, raw), "Ravi's gang");
   const p = people(['D1','D2','D3']); p.get(2).nickname = 'Rav';
   assert.equal(groupLabel([1,2,3], p, new Map(), raw), "Rav's gang");
+});
+
+test('labels are unique: a taken name falls through to the next rule, then gets a number', () => {
+  const taken = new Set(['The D-14 gang']);
+  assert.equal(groupLabel([1,2,3], people(['D-14','D-14','D-3']), new Map([['Placecom', 9]]), raw, taken), 'The Placecom crew');
+  taken.add('The Placecom crew');
+  assert.equal(groupLabel([1,2,3], people(['D-14','D-14','D-3']), new Map([['Placecom', 9]]), raw, taken), "Ravi's gang");
+  taken.add("Ravi's gang");
+  assert.equal(groupLabel([1,2,3], people(['D-14','D-14','D-3']), new Map([['Placecom', 9]]), raw, taken), 'The D-14 gang II');
+});
+
+test('people with no shared photos sit on the rim and do not squeeze everyone else', () => {
+  const lonely = [...ids, 201, 202, 203, 204, 205, 206];
+  const l = layoutGalaxy(lonely, pairs, null);
+  const xs = ids.filter(id => id <= 12).map(id => l[id][0]), ys = ids.filter(id => id <= 12).map(id => l[id][1]);
+  assert.ok(Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) >= 0.5, 'connected people span the map');
+  for (const id of [201, 202, 203, 204, 205, 206]) {
+    const r = Math.hypot(l[id][0] - 0.5, l[id][1] - 0.5);
+    assert.ok(r >= 0.4 && r <= 0.5, 'loner ' + id + ' at radius ' + r);
+  }
+});
+
+test('the batch is centred on the crowd, even with one weakly tied person far out', () => {
+  const tail = [...ids, 301];
+  const l = layoutGalaxy(tail, [...pairs, [at(13), 13, 1, 0.01]].sort((x, y) => x[0] - y[0] || x[1] - y[1]), null);
+  const core = [1,2,3,4,5,6,7,8,9,10].map(id => l[id]);
+  const mx = core.reduce((s, p) => s + p[0], 0) / core.length, my = core.reduce((s, p) => s + p[1], 0) / core.length;
+  assert.ok(Math.hypot(mx - 0.5, my - 0.5) < 0.15, `crowd centre ${mx},${my}`);
 });

@@ -61,12 +61,12 @@ export function galaxyPage({slice, batch, uploaded = false, now = Date.now(), ca
   const never = slice.neverCount > 0
     ? `<p class="galaxy-never">${slice.neverCount} batchmate${slice.neverCount === 1 ? '' : 's'} you've never shared a frame with</p>` : '';
   return `<section class="galaxy" data-galaxy>
-  <header class="galaxy-head"><h1>${GALAXY_TITLE}</h1>
+  <header class="galaxy-head">
     <p class="sub">Your galaxy, drawn from every batch photo you're tagged in. Big group photos count for less than a photo of just a few of you.</p>
     <p class="galaxy-updated">${updated(slice.computedAt, now)}</p></header>
   ${uploaded ? `<p class="galaxy-banner" role="status">Thanks. We look for faces every 15 minutes, so your galaxy will update by about ${nextUpdateLabel(now)}.</p>` : ''}
   ${slice.thin ? `<p class="galaxy-thin">The photos haven't caught up with you yet.</p>` : ''}
-  <figure class="galaxy-stage" aria-hidden="true"></figure>
+  <figure class="galaxy-stage"></figure>
   <div class="galaxy-actions"><button type="button" class="galaxy-zoom" data-galaxy-zoom hidden>Zoom out to the whole batch</button>${UPLOAD}</div>
   ${never}
   ${others.length ? `<h2 class="galaxy-list-title">Your crowd, closest first</h2><ol class="galaxy-list">${others.map(p => row(p, groups, {catchupAvailable, picked})).join('')}</ol>` : ''}
@@ -75,13 +75,13 @@ export function galaxyPage({slice, batch, uploaded = false, now = Date.now(), ca
 </section>`;
 }
 
-export const galaxyMissingPage = () => `<section class="galaxy"><header class="galaxy-head"><h1>${GALAXY_TITLE}</h1></header>
+export const galaxyMissingPage = () => `<section class="galaxy">
   <p class="galaxy-thin">Your galaxy is being drawn. Check back in 15 minutes.</p><div class="galaxy-actions">${UPLOAD}</div></section>`;
 
 export function sharedPhotosPage(other, photos) {
   const name = e(other.name);
   return `<section class="galaxy-shared"><p><a href="/galaxy#m${other.id}">Back to your galaxy</a></p>
-  <h1>You and ${name}</h1>
+
   ${photos.length ? `<p class="sub">${photos.length} photo${photos.length === 1 ? '' : 's'} together, newest first.</p>
   <div class="galaxy-shared-grid">${photos.map((p, i) => `<a href="/media/${e(p.media)}" data-memory-href="/posts/${e(p.post)}"><img src="/media/${e(p.media)}?w=480" alt="Photo ${i + 1} of you and ${name}${p.album_title ? ', ' + e(p.album_title) : ''}" loading="lazy" decoding="async"></a>`).join('')}</div>`
   : `<p class="galaxy-thin">No photos of you together yet.</p>`}

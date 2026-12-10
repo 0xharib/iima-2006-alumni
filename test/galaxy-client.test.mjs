@@ -1,0 +1,29 @@
+// "Who did I hang with?": the /galaxy.js drawing script and its styles.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { fixture } from './fixture.mjs';
+import { galaxyScript, galaxyCSS } from '../galaxy-client.mjs';
+import { siteCSS } from '../views.mjs';
+
+test('/galaxy.js is served as JavaScript and parses', async () => {
+  const {call} = fixture();
+  const r = await call('/galaxy.js');
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get('Content-Type'), /javascript/);
+  new Function(await r.text());
+});
+
+test('script reads only #galaxy-data and uses no eval, innerHTML or inline handlers', () => {
+  assert.match(galaxyScript, /getElementById\('galaxy-data'\)/);
+  assert.doesNotMatch(galaxyScript, /\beval\(|new Function|innerHTML\s*=|outerHTML\s*=|insertAdjacentHTML|setAttribute\('on/);
+});
+
+test('script respects reduced motion and draws the three ring labels', () => {
+  assert.match(galaxyScript, /prefers-reduced-motion/);
+  for (const name of ['Inner circle', 'Your gang', 'Familiar faces']) assert.ok(galaxyScript.includes(name), name);
+});
+
+test('siteCSS contains the galaxy styles', () => {
+  assert.match(galaxyCSS, /\.galaxy-stage/);
+  assert.ok(siteCSS.includes(galaxyCSS));
+});

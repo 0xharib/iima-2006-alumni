@@ -3,6 +3,7 @@ import {lsdCSS} from './lsd-style.mjs';
 import {tnCSS} from './tnite-style.mjs';
 import {reminderSubject,reminderBody} from './reunion-reminder.mjs';
 import {isMemorial, memorialName, memorialPhotos, memorialCSS} from './memorial.mjs';
+import { galaxyCSS } from './galaxy-client.mjs';
 import {navigationLinks,mobileNavigation,mobileNavCSS} from './navigation.mjs';
 import { agenda, missingReunionDetails, outings, partySummary, reunionValues } from './reunion.mjs';
 import { socialScript } from './social.mjs';
@@ -215,6 +216,7 @@ export const siteCSS = `
 
   ${mobileNavCSS}
   ${memorialCSS}
+  ${galaxyCSS}
   .profile-picture-editor{display:flex;align-items:center;gap:1rem}.profile-picture-editor [data-portrait-preview]{width:92px;flex:0 0 92px;aspect-ratio:1}.profile-picture-editor [data-portrait-preview] img,.profile-picture-editor [data-portrait-preview] .initials{width:100%;height:100%;aspect-ratio:1;border-radius:50%;object-fit:cover;background:var(--tint);display:grid;place-items:center;font-size:1.7rem}.profile-photo-change{display:block;margin:.5rem 0}.profile-picture-editor p{margin:0 0 .5rem}.profile-picture-editor input{max-width:100%}@media(max-width:420px){.profile-picture-editor{align-items:flex-start}.profile-picture-editor [data-portrait-preview]{width:70px;flex-basis:70px}}
   `;
 // FNV-1a over the stylesheet: any style change produces a new URL, so immutable caching is safe.

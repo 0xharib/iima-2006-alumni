@@ -26,6 +26,7 @@ import { fonts } from './fonts.mjs';
 import { whatsappRoute } from './whatsapp.mjs';
 export { FaceContainer } from './faces.mjs';
 import { refreshGalaxy, galaxyMode, loadSnapshot, viewerSlice, batchSlice, sharedPhotos } from './galaxy.mjs';
+import { galaxyScript } from './galaxy-client.mjs';
 import { GALAXY_TITLE, galaxyPage, galaxyMissingPage, sharedPhotosPage } from './galaxy-view.mjs';
 import { SCAN_ALL_PEOPLE, faceAdminData, faceCron, faceRoute, faceSchema, forgetPostFaces, forgetTopicFaces, faceNudge, handleQueue, markRefs, photosOfYou, publishShadow, sweep } from './faces.mjs';
 import { completedProfilesCTE } from './completion.mjs';
@@ -161,6 +162,8 @@ async function route(req, env, record, setViewer, ctx) {
   if(path==='/tnite/organizer-search.js'&&!post)return new Response(organizerSearchJS,{headers:{
     'Content-Type':'application/javascript; charset=utf-8','Cache-Control':'public, max-age=86400'
   }});
+  if (path==='/galaxy.js' && !post) return new Response(galaxyScript,{
+    headers:{'Content-Type':'application/javascript; charset=utf-8','Cache-Control':'public, max-age=300'}});
   if (path==='/social.js' && !post) return new Response(page.socialScript,{
     headers:{'Content-Type':'application/javascript; charset=utf-8','Cache-Control':'public, max-age=300'}});
   if (path==='/theme' && post) {

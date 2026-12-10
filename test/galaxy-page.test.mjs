@@ -164,3 +164,19 @@ test('shared photos: only photos both are in, newest first; unknown or own id is
   w.sqlite.exec("UPDATE posts SET hidden=1 WHERE id='gp5'");
   assert.doesNotMatch(await body(await w.page('/galaxy/with/4')), /post\/gu5/);
 });
+
+test('stars in the same ring never overlap, even when one group fills the galaxy', async () => {
+  const w = galaxyWorld(); w.env.GALAXY = 'on';
+  for (let id = 6; id <= 45; id++) w.sqlite.prepare('INSERT INTO roster VALUES(?,?,?,?)').run(id, 'P' + id, 'D1', '');
+  for (let id = 3; id <= 45; id++) for (let k = 0; k <= (45 - id) % 4; k++) w.shot(2, id);
+  for (let k = 0; k < 6; k++) w.shot(...Array.from({length: 44}, (_, i) => i + 2));
+  await refreshGalaxy(w.env, {force: true});
+  const s = viewerSlice(await loadSnapshot(w.env), 2);
+  const minGap = [0.085, 0.065, 0.05];
+  for (const ring of [0, 1, 2]) {
+    const stars = s.people.filter(p => p.ring === ring);
+    for (let a = 0; a < stars.length; a++) for (let b = a + 1; b < stars.length; b++)
+      assert.ok(Math.hypot(stars[a].x - stars[b].x, stars[a].y - stars[b].y) >= minGap[ring] - 1e-6,
+        `ring ${ring}: ${stars[a].id} and ${stars[b].id} overlap`);
+  }
+});
