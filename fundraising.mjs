@@ -18,7 +18,7 @@ const e=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;',
 const sharanyaDonationUrl='https://sharanyaearth.org/join-us/';
 // D1 rollout: ALTER TABLE fundraising_pledges ADD COLUMN payment_clicked_at INTEGER;
 const paymentClickDate=new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'});
-const paymentClickLabel=at=>at?paymentClickDate.format(at)+' IST':'No click recorded';
+const paymentClickLabel=at=>at?paymentClickDate.format(at)+' IST':'Not clicked on payment link';
 const hidden=(name,value)=>`<input type="hidden" name="${name}" value="${e(value)}">`;
 
 export const fundraisingTeaser=()=>`<a class="giving-teaser" href="/fundraising"><span class="giving-mark" aria-hidden="true"><svg width="23" height="23" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21 3.6 12.6A5.45 5.45 0 0 1 11.3 5l.7.7.7-.7a5.45 5.45 0 0 1 7.7 7.6Z"/></svg></span><div><h2>Let’s give back together</h2><p>Give back to IIMA or help rescued animals get moving again.</p></div><span class="giving-teaser-cta">Make a pledge <span aria-hidden="true">&rsaquo;</span></span></a>`;
@@ -72,7 +72,7 @@ function fundraisingAdminPanel(rows){
   ${causes.map(c=>{const entries=rows.filter(row=>row.cause===c.id);return `<section class="giving-admin" aria-label="${c.name} pledges"><h2>${c.name}</h2><p>${entries.length} ${entries.length===1?'pledge':'pledges'} · ${rupees(entries.reduce((sum,row)=>sum+row.amount,0))} pledged</p>${c.id==='sharanya'?'<p class="giving-click-summary"><strong>'+entries.filter(row=>row.payment_clicked_at).length+' of '+entries.length+' clicked the payment link.</strong> A click doesn’t confirm payment.</p>':''}
   ${entries.length?`<ul>${entries.map(row=>`<li><div><strong><a href="/people/${row.member}">${e(row.name)}</a></strong><span>${e(row.email||'No email on file')}</span></div>
     <div><strong>${rupees(row.amount)}</strong><span>${row.recognition==='credit'?'May be credited':'Anonymous to classmates'}</span></div>
-    ${c.id==='sharanya'?'<div class="giving-click-status"><strong>'+(row.payment_clicked_at?'Payment link clicked':'No click recorded')+'</strong>'+(row.payment_clicked_at?'<span>Last click: '+e(paymentClickLabel(row.payment_clicked_at))+'</span>':'')+'</div>':''}</li>`).join('')}</ul>`:'<p>No pledges yet.</p>'}</section>`;}).join('')}</section>`;
+    ${c.id==='sharanya'?'<div class="giving-click-status"><strong>'+(row.payment_clicked_at?'Clicked on payment link':'Not clicked on payment link')+'</strong>'+(row.payment_clicked_at?'<span>Last click: '+e(paymentClickLabel(row.payment_clicked_at))+'</span>':'')+'</div>':''}</li>`).join('')}</ul>`:'<p>No pledges yet.</p>'}</section>`;}).join('')}</section>`;
 }
 export async function fundraisingRoute({req,u,member,one,all,show,redirect,missing}){
   if(!member?.id)return missing();
