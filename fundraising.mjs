@@ -55,7 +55,7 @@ export function fundraisingPage({totals,own,admin,notice,noticeCause,adminRows=[
       <figcaption><strong>Meet Jimmy Joy.</strong> When his hind legs could no longer support him, the team made him a small cart so he could run again. <a class="giving-source" target="_blank" rel="noopener noreferrer" href="https://sharanyaearth.org/jimmy-joy/">Read his story</a>. <small>Photo: Sharanya Earth Foundation</small></figcaption>
     </figure>
     <a class="giving-source" target="_blank" rel="noopener noreferrer" href="https://sharanyaearth.org/about/">Explore Sharanya’s work</a>`}
-    </div>${pledgeForm(c,own[c.id],noticeCause===c.id&&Object.hasOwn(alerts,notice)?alerts[notice]:null)}</div></section>`).join('')}
+    </div>${pledgeForm(c,own[c.id],noticeCause===c.id&&Object.hasOwn(alerts,notice)?(c.id==='sharanya'&&notice==='saved'?'Thank you for pledging to Sharanya Earth Foundation. <a class="giving-source" href="https://sharanyaearth.org/join-us/" target="_blank" rel="noopener noreferrer">Complete your donation on Sharanya’s website</a>.':alerts[notice]):null)}</div></section>`).join('')}
     ${admin?fundraisingAdminPanel(adminRows,adminNotice,true):''}</div>`;
 }
 export function fundraisingAdminPage(rows,notice){
