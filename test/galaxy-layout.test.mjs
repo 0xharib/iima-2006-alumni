@@ -1,7 +1,7 @@
 // "Who did I hang with?": the batch galaxy's layout and its named groups.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { layoutGalaxy, findGroups, groupLabel } from '../galaxy.mjs';
+import { layoutGalaxy, findGroups, groupLabel, strongTies } from '../galaxy.mjs';
 
 // Two cliques of five (ids 1-5 and 6-10), one weak bridge 1-6, a lone pair 11-12, and a loner 13.
 const ids = [1,2,3,4,5,6,7,8,9,10,11,12,13];
@@ -122,4 +122,35 @@ test('the batch is centred on the crowd, even with one weakly tied person far ou
   const core = [1,2,3,4,5,6,7,8,9,10].map(id => l[id]);
   const mx = core.reduce((s, p) => s + p[0], 0) / core.length, my = core.reduce((s, p) => s + p[1], 0) / core.length;
   assert.ok(Math.hypot(mx - 0.5, my - 0.5) < 0.15, `crowd centre ${mx},${my}`);
+});
+
+test('strong ties keep each person\'s k strongest, so class photos do not glue everyone together', () => {
+  const many = [...ids, ...Array.from({length: 40}, (_, k) => 101 + k)];
+  const web = new Map(pairs.map(([i, j, p, r]) => [i + ',' + j, [i, j, p, r]]));
+  for (let i = 0; i < many.length; i++) for (let j = i + 1; j < many.length; j++) {
+    const cell = web.get(i + ',' + j); if (cell) cell[3] += 0.02; else web.set(i + ',' + j, [i, j, 1, 0.02]);
+  }
+  const list = [...web.values()].sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+  const kept = strongTies(list, many.length, 5);
+  assert.ok(kept.length < list.length / 5, 'far fewer ties than all pairs');
+  for (const [i, j] of kept) assert.ok(i < j);
+  // every clique tie survives; everyone with any photo keeps at least one tie
+  for (const c of [[1,2,3,4,5],[6,7,8,9,10]]) for (let a = 0; a < 5; a++) for (let b = a + 1; b < 5; b++)
+    assert.ok(kept.some(([i, j]) => i === at(c[a]) && j === at(c[b])));
+  const touched = new Set(kept.flatMap(([i, j]) => [i, j]));
+  for (let i = 0; i < many.length; i++) assert.ok(touched.has(i));
+});
+
+test('a far-off friend circle keeps its shape instead of being flattened onto the edge', () => {
+  // a big crowd, plus a tight four-person island tied to it by one weak link
+  const ids = Array.from({length: 40}, (_, i) => i + 1), pairs = [];
+  for (let i = 0; i < 36; i++) for (let j = i + 1; j < 36; j++) if ((i * 7 + j) % 5 === 0) pairs.push([i, j, 1, 1]);
+  for (let i = 36; i < 40; i++) for (let j = i + 1; j < 40; j++) pairs.push([i, j, 6, 6]);
+  pairs.push([0, 36, 0.05, 0.05]);
+  const out = layoutGalaxy(ids, pairs, null);
+  const island = [37, 38, 39, 40].map(id => out[id]);
+  let closest = Infinity;
+  for (let a = 0; a < 4; a++) for (let b = a + 1; b < 4; b++) closest = Math.min(closest, Math.hypot(island[a][0] - island[b][0], island[a][1] - island[b][1]));
+  assert.ok(closest > 0.02, `island members overlap (closest ${closest.toFixed(4)})`);
+  for (const [x, y] of island) assert.ok(Math.hypot(x - 0.5, y - 0.5) <= 0.4 + 1e-3);
 });

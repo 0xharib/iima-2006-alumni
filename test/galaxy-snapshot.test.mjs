@@ -127,3 +127,14 @@ test('a refresh always reads storage, so a newer snapshot from another worker is
   assert.equal(await refreshGalaxy(w.env, {now: t + 5 * 60e3}), 'written');
   assert.equal((await loadSnapshot(w.env, {now: t + 5 * 60e3 + 1})).computed_at, t + 5 * 60e3);   // a write replaces the cache
 });
+
+test('the batch layout is laid out on strong ties, and an older layout is not reused', async () => {
+  const w = galaxyWorld(); for (let k = 0; k < 3; k++) w.shot(1, 2, 3); w.shot(4, 5);
+  const t = 1_800_000_000_000;
+  w.objects.set(SNAPSHOT_KEY, JSON.stringify({version: 1, computed_at: 0, fingerprint: 'x', people: [], pairs: [],
+    layout: {1: [0.9, 0.9], 2: [0.9, 0.9], 3: [0.9, 0.9]}, groups: []}));
+  await refreshGalaxy(w.env, {now: t, force: true});
+  const s = await loadSnapshot(w.env, {fresh: true});
+  assert.equal(s.layoutVersion, 3);
+  assert.ok(Math.hypot(s.layout[1][0] - 0.9, s.layout[1][1] - 0.9) > 0.05, 'old positions were not reused');
+});

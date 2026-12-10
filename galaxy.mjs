@@ -237,12 +237,39 @@ export function layoutGalaxy(allIds, pairs, previous) {
   const dists = Array.from({length: n}, (_, i) => Math.hypot(x[i] - cx, y[i] - cy)).sort((a, b) => a - b);
   const reach = dists[Math.min(n - 1, Math.floor(n * 0.9))];
   const fit = known === 0, scale = reach > 0 ? CORE / reach : 1;
-  const inside = (px, py) => { const r = Math.hypot(px - 0.5, py - 0.5), s = r > CORE ? CORE / r : 1; return [0.5 + (px - 0.5) * s, 0.5 + (py - 0.5) * s]; };
-  ids.forEach((id, i) => {
-    const [px, py] = fit ? inside(0.5 + (x[i] - cx) * scale, 0.5 + (y[i] - cy) * scale) : inside(x[i], y[i]);
-    out[id] = [Math.round(px * 1e4) / 1e4, Math.round(py * 1e4) / 1e4];
-  });
+  // Past a knee, distances are eased in rather than clamped, so a far-off friend circle arrives near the edge still
+  // looking like a circle instead of being flattened into a row of overlapping bubbles.
+  const KNEE = CORE * 0.7;
+  const inside = (px, py) => { const r = Math.hypot(px - 0.5, py - 0.5); if (r <= KNEE) return [px, py];
+    const s = (KNEE + (CORE - KNEE) * Math.tanh((r - KNEE) / (CORE - KNEE))) / r; return [0.5 + (px - 0.5) * s, 0.5 + (py - 0.5) * s]; };
+  const fx = new Float64Array(n), fy = new Float64Array(n);
+  for (let i = 0; i < n; i++) [fx[i], fy[i]] = fit ? inside(0.5 + (x[i] - cx) * scale, 0.5 + (y[i] - cy) * scale) : inside(x[i], y[i]);
+  // Close friends pull hard enough to stack; nudge apart anyone closer than GAP so every bubble stays visible.
+  const GAP = 0.024;
+  for (let pass = 0; pass < 30; pass++) {
+    let moved = false;
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+      let ddx = fx[j] - fx[i], ddy = fy[j] - fy[i], d = Math.hypot(ddx, ddy);
+      if (d >= GAP) continue;
+      if (d < 1e-9) { ddx = Math.cos(i + j); ddy = Math.sin(i + j); d = 1; } // exact overlap: a fixed, repeatable direction
+      const push = (GAP - Math.max(d < 1 ? d : 0, 0)) / 2 + 1e-5;
+      fx[i] -= ddx / d * push; fy[i] -= ddy / d * push; fx[j] += ddx / d * push; fy[j] += ddy / d * push; moved = true;
+    }
+    for (let i = 0; i < n; i++) { const r = Math.hypot(fx[i] - 0.5, fy[i] - 0.5); if (r > CORE) { fx[i] = 0.5 + (fx[i] - 0.5) * CORE / r; fy[i] = 0.5 + (fy[i] - 0.5) * CORE / r; } }
+    if (!moved) break;
+  }
+  ids.forEach((id, i) => { out[id] = [Math.round(fx[i] * 1e4) / 1e4, Math.round(fy[i] * 1e4) / 1e4]; });
   return out;
+}
+
+// Each person's k strongest ties (a tie is kept when it is among either person's k strongest). Big group photos tie
+// everyone to everyone a little; laying out or drawing only strong ties lets friend circles show as islands.
+export function strongTies(pairs, n, k) {
+  const near = Array.from({length: n}, () => []);
+  pairs.forEach((p, idx) => { near[p[0]].push([p[1], p[3], idx]); near[p[1]].push([p[0], p[3], idx]); });
+  const keep = new Set();
+  for (const list of near) list.sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, k).forEach(([, , idx]) => keep.add(idx));
+  return [...keep].sort((a, b) => a - b).map(idx => pairs[idx]);
 }
 
 // Groups by weighted label propagation (nodes in id order, ties to the smaller label), keeping groups of 3 or more.
@@ -320,6 +347,7 @@ export function groupLabel(members, people, albums, raw, taken = new Set()) {
 export const SNAPSHOT_KEY = 'galaxy/current.json';
 export const SNAPSHOT_VERSION = 1;
 export const MIN_GAP_MS = 4 * 60 * 1000;
+const LAYOUT_VERSION = 3;
 export const GALAXY_INPUT = 'raw';   // 'affinity' if the admin hub check shows one person in everyone's top 5
 
 // The site's portrait choice for a roster member (same order as `portrait` in worker.mjs's route()).
@@ -382,7 +410,9 @@ export async function refreshGalaxy(env, {force = false, now = Date.now()} = {})
     const {photos, pairs} = scorePairs(membership, ids);
     const ranked = GALAXY_INPUT === 'affinity' ? affinityPairs(pairs, ids.length) : pairs;
     const temperature = calibrateTemperature(ranked, ids.length);
-    const layout = layoutGalaxy(ids, pairs, previous?.layout || null);
+    // The batch map is laid out on each person's 5 strongest ties (see strongTies). Layout version 2: an older layout
+    // (laid out on all pairs) is not reused.
+    const layout = layoutGalaxy(ids, strongTies(pairs, ids.length, 5), previous?.layoutVersion === LAYOUT_VERSION ? previous.layout : null);
 
     // Album counts for naming groups: photos in an album with two or more of the group's members.
     const titles = await albumTitles(db);
@@ -401,7 +431,7 @@ export async function refreshGalaxy(env, {force = false, now = Date.now()} = {})
     };
     const groups = findGroups(ids, pairs, previous?.groups || null, label);
 
-    const snapshot = {version: SNAPSHOT_VERSION, computed_at: now, fingerprint, input: GALAXY_INPUT, temperature,
+    const snapshot = {version: SNAPSHOT_VERSION, layoutVersion: LAYOUT_VERSION, computed_at: now, fingerprint, input: GALAXY_INPUT, temperature,
       people: people.map(p => ({...p, photos: photos.get(p.id) || 0, portrait: faces.get(p.id) || null})),
       pairs: pairs.map(([i, j, n, r]) => [i, j, n, Math.round(r * 1e6) / 1e6]), layout, groups};
     await env.MEDIA.put(SNAPSHOT_KEY, JSON.stringify(snapshot), {httpMetadata: {contentType: 'application/json'}});
@@ -554,39 +584,6 @@ export function galaxyCsv(snapshot, kind) {
   return ',' + names.join(',') + '\n' + m.map((row, i) => names[i] + ',' + row.join(',')).join('\n') + '\n';
 }
 
-// ---- Spirals: each galaxy, and the whole batch, drawn as a spiral ---------------------------------------------------
-// A ranked list (shares add up to 1) becomes a spiral. Distance from the core blends the running share (a big share
-// opens a visible gap after it) with rank (the tail spreads evenly along the arms). The more of the list sits in its
-// top five, the tighter the arms wind. Arms follow groups, which are never named on screen.
-export const SPIRAL = {R0: 70, R1: 900};
-const groupIndex = new WeakMap();
-const groupsOf = snapshot => {
-  if (!groupIndex.has(snapshot)) {
-    const m = new Map();
-    (snapshot.groups || []).forEach((g, k) => g.members.forEach(id => { if (!m.has(id)) m.set(id, k); }));
-    groupIndex.set(snapshot, m);
-  }
-  return groupIndex.get(snapshot);
-};
-function spiralOf(list, groupOf, spin, maxArms) {
-  const {R0, R1} = SPIRAL, n = list.length;
-  const concentration = list.slice(0, 5).reduce((s, x) => s + x.share, 0), twist = 0.9 + 3.2 * concentration;
-  const armIds = [];
-  for (const x of list) { const g = groupOf.get(x.id); if (g !== undefined && !armIds.includes(g)) armIds.push(g); if (armIds.length === maxArms) break; }
-  const arms = Math.max(2, armIds.length);
-  let cum = 0;
-  const stars = list.map((x, k) => {
-    const mid = cum + x.share / 2; cum += x.share;
-    const r = R0 + (R1 - R0) * (0.45 * Math.sqrt(mid) + 0.55 * Math.pow((k + 0.5) / n, 0.8));
-    let arm = armIds.indexOf(groupOf.get(x.id)); if (arm < 0) arm = k % arms;
-    const spread = ((x.id * 0.618) % 1 - 0.5) * 0.35 * (1 - Math.sqrt(mid) * 0.5);
-    const th = spin + 2 * Math.PI * arm / arms + twist * Math.log(r / R0) + spread;
-    return {...x, rank: k + 1, x: Math.round(r * Math.cos(th) * 10) / 10, y: Math.round(r * Math.sin(th) * 10) / 10};
-  });
-  const round = v => Math.round(v * 1e4) / 1e4;
-  return {stars, twist: round(twist), spin: round(spin), arms, concentration: round(concentration)};
-}
-
 // One person's galaxy for the map: the ring layout (closest 5, next 10, next 25, then everyone else; see viewerSlice),
 // scaled into map coordinates around (0, 0). Served lazily at /galaxy/<id>.json.
 const SCALE = 2000;
@@ -599,18 +596,21 @@ export function galaxySlice(snapshot, center) {
     stars: v.people.map(p => ({id: p.id, rank: p.rank ?? 0, ring: p.ring, share: p.share, photos: p.photos, x: at(p.x), y: at(p.y)}))};
 }
 
-// The whole batch as one spiral: the most connected at the core, groups as arms, the rarely photographed far out.
+// The whole batch as a network: the batch layout (laid out on strong ties, see refreshGalaxy) in map coordinates,
+// each person's three strongest ties as lines, and bubble sizes by how connected each person is (0..1).
 const batchCache = new WeakMap();
-export function batchSpiral(snapshot) {
+export function batchMap(snapshot) {
   if (batchCache.has(snapshot)) return batchCache.get(snapshot);
-  const total = new Float64Array(snapshot.people.length);
+  const people = snapshot.people, total = new Float64Array(people.length);
   for (const [i, j, , raw] of snapshot.pairs) { total[i] += raw; total[j] += raw; }
-  const sum = total.reduce((s, v) => s + v, 0) || 1;
-  const list = snapshot.people.map((p, i) => ({id: p.id, share: total[i] / sum, total: total[i]}))
-    .sort((a, b) => b.total - a.total || a.id - b.id).map(({id, share}) => ({id, share}));
-  const sp = spiralOf(list, groupsOf(snapshot), 0.6, 6);
-  const out = {positions: Object.fromEntries(sp.stars.map(s => [s.id, [Math.round(s.x * 12.5) / 10, Math.round(s.y * 12.5) / 10]])),
-    twist: sp.twist, spin: sp.spin, arms: sp.arms};
+  const top = Math.sqrt(Math.max(0, ...total)) || 1;
+  const at = v => Math.round((v - 0.5) * SCALE * 10) / 10;
+  const out = {
+    positions: Object.fromEntries(people.map(p => { const q = snapshot.layout?.[p.id] || [0.5, 0.5]; return [p.id, [at(q[0]), at(q[1])]]; })),
+    edges: strongTies(snapshot.pairs, people.length, 3).map(([i, j, , raw]) => [people[i].id, people[j].id, Math.round(raw * 1000) / 1000])
+      .map(([x, y, w]) => x < y ? [x, y, w] : [y, x, w]),
+    sizes: Object.fromEntries(people.map((p, i) => [p.id, Math.round(Math.sqrt(total[i]) / top * 1000) / 1000])),
+  };
   batchCache.set(snapshot, out);
   return out;
 }

@@ -8,7 +8,7 @@ export const galaxyScript = String.raw`(function(){
   // whole visit: moving between galaxies glides stars to their new places, nothing is redrawn.
   var section=document.querySelector('[data-galaxy]'), stage=section&&section.querySelector('.galaxy-stage'), dataEl=section&&section.querySelector('#galaxy-data');
   if(!stage||!dataEl)return;
-  var D=JSON.parse(dataEl.textContent), VIEWER=D.viewer, R0=70, R1=900, BSCALE=1.25, NS='http://www.w3.org/2000/svg';
+  var D=JSON.parse(dataEl.textContent), VIEWER=D.viewer, NS='http://www.w3.org/2000/svg';
   var reduce=!!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   var people=D.people, byId={}; people.forEach(function(p){byId[p.id]=p;});
   var picked={}; (D.picked||[]).forEach(function(id){picked[id]=true;});
@@ -66,20 +66,29 @@ export const galaxyScript = String.raw`(function(){
       el('circle',{cx:(r*Math.cos(th)).toFixed(1),cy:(r*Math.sin(th)).toFixed(1),r:(.6+rnd()*1.8).toFixed(2),'class':'gx-dust','fill-opacity':(.1+rnd()*.4).toFixed(2)},dustG);}
     el('circle',{r:90,fill:'url(#galaxy-glow)'},armsG);
   }
-  // ---- the whole batch: spiral arms and stardust drawn from the batch spiral's shape ----
-  function drawArms(shape,scale){
-    armsG.replaceChildren();dustG.replaceChildren();
-    armsG.setAttribute('transform','scale('+scale+')');dustG.setAttribute('transform','scale('+scale+')');
-    el('circle',{r:R0*3.2,fill:'url(#galaxy-core)'},armsG);
-    var arms=Math.max(2,shape.arms||2);
-    for(var a=0;a<arms;a++){[[46,.05],[18,.08],[3,.22]].forEach(function(w){
-      var d='';for(var s=0;s<=60;s++){var r=R0+(R1-R0)*s/60,th=shape.spin+2*Math.PI*a/arms+shape.twist*Math.log(r/R0);d+=(s?'L':'M')+(r*Math.cos(th)).toFixed(1)+','+(r*Math.sin(th)).toFixed(1);}
-      el('path',{d:d,'class':'gx-arm','stroke-width':w[0],'stroke-opacity':w[1]*(1-.4*a/arms)},armsG);});}
-    var seed=Math.floor(shape.spin*1000)+7;function rnd(){seed=(seed*48271+11)%2147483647;return seed/2147483647;}
-    for(var k=0;k<420;k++){var arm=k%arms,u=rnd(),r=R0+(R1*1.08-R0)*Math.sqrt(u),th=shape.spin+2*Math.PI*arm/arms+shape.twist*Math.log(r/R0)+(rnd()-.5)*.55*(1.2-u);
-      el('circle',{cx:(r*Math.cos(th)).toFixed(1),cy:(r*Math.sin(th)).toFixed(1),r:(.6+rnd()*1.6).toFixed(2),'class':'gx-dust','fill-opacity':(.15+rnd()*.45).toFixed(2)},dustG);}
-    el('circle',{r:R0*.9,fill:'url(#galaxy-glow)'},armsG);
+  // ---- the whole batch: bubbles and lines. Positions come from a force layout of everyone's strongest ties (server),
+  // lines are each person's three strongest ties, bubbles grow with how connected someone is. ----
+  // frame the batch around where people actually are, not the whole world
+  var bx0=1e9,bx1=-1e9,by0=1e9,by1=-1e9;Object.keys(D.batch||{}).forEach(function(k){var q=D.batch[k];bx0=Math.min(bx0,q[0]);bx1=Math.max(bx1,q[0]);by0=Math.min(by0,q[1]);by1=Math.max(by1,q[1]);});
+  if(bx0>bx1){bx0=by0=-1000;bx1=by1=1000;}
+  function batchFit(){return fitBox((bx0+bx1)/2,(by0+by1)/2,Math.max(bx1-bx0,by1-by0)/2+130);}
+  var edgesOf={}, maxTie=0;
+  (D.batchEdges||[]).forEach(function(e){maxTie=Math.max(maxTie,e[2]);(edgesOf[e[0]]=edgesOf[e[0]]||[]).push(e);(edgesOf[e[1]]=edgesOf[e[1]]||[]).push(e);});
+  var edgeEls=[];
+  function drawBatch(){
+    armsG.replaceChildren();dustG.replaceChildren();armsG.removeAttribute('transform');dustG.removeAttribute('transform');edgeEls=[];
+    (D.batchEdges||[]).forEach(function(e){var a=D.batch[e[0]],b=D.batch[e[1]];if(!a||!b)return;
+      var line=el('line',{x1:a[0],y1:a[1],x2:b[0],y2:b[1],'class':'gx-bedge','stroke-width':(1+5*e[2]/(maxTie||1)).toFixed(2)},armsG);
+      line.ids=[e[0],e[1]];edgeEls.push(line);});
+    var seed=97;function rnd(){seed=(seed*48271+11)%2147483647;return seed/2147483647;}
+    for(var k=0;k<220;k++){var r=1100*Math.sqrt(rnd()),th=rnd()*2*Math.PI;
+      el('circle',{cx:(r*Math.cos(th)).toFixed(1),cy:(r*Math.sin(th)).toFixed(1),r:(.6+rnd()*1.6).toFixed(2),'class':'gx-dust','fill-opacity':(.08+rnd()*.3).toFixed(2)},dustG);}
   }
+  // Someone's ties in the whole-batch view: lit lines, everyone else faded; their closest three named on the card.
+  function batchFocus(id){var keep={};keep[id]=true;(edgesOf[id]||[]).forEach(function(e){keep[e[0]]=true;keep[e[1]]=true;});
+    edgeEls.forEach(function(l){var on=l.ids[0]===id||l.ids[1]===id;l.classList.toggle('on',on);l.classList.toggle('faded',!on);});
+    people.forEach(function(o){nodes[o.id].a.classList.toggle('dim',!keep[o.id]);});
+    return (edgesOf[id]||[]).slice().sort(function(a,b){return b[2]-a[2];}).slice(0,3).map(function(e){return e[0]===id?e[1]:e[0];});}
 
   // ---- camera ----
   var cam={x:-1000,y:-1000,w:2000,h:2000}, camAnim=null;
@@ -143,14 +152,15 @@ export const galaxyScript = String.raw`(function(){
       else if(s){n.tx=s.x;n.ty=s.y;n.ts=11;n.to=.75;n.a.classList.add('far');}
       else{var q=D.batch[p.id]||[1,0],a=Math.atan2(q[1],q[0]);n.tx=Math.cos(a)*1150;n.ty=Math.sin(a)*1150;n.ts=5;n.to=.2;}});
   }
-  function setTitle(){var h1=document.querySelector('main h1');var text=mode==='batch'?'The whole batch':centre===VIEWER?'Who did I hang with?':'Who did '+first(centre)+' hang with?';if(h1)h1.textContent=text;}
+  function setTitle(){var h1=document.querySelector('main h1');var text=mode==='batch'?'Dhoom Nebula':centre===VIEWER?'Who did I hang with?':'Who did '+first(centre)+' hang with?';if(h1)h1.textContent=text;}
   function showGalaxy(sp,fly){mode='focus';current=sp;centre=sp.center;deselect();layoutGalaxy(sp);drawRings();drawSpokes(sp);animate();setTitle();
     modeMine.classList.toggle('on',true);modeBatch.classList.remove('on');modeMine.textContent=centre===VIEWER?'My galaxy':first(centre)+'’s galaxy';renderTrail();
     if(fly!==false)flyTo(fitBox(0,0,FOCUS));}
   function showBatch(){mode='batch';deselect();spokesG.replaceChildren();spokes={};
-    people.forEach(function(p){var n=nodes[p.id],q=D.batch[p.id]||[0,0];n.tx=q[0];n.ty=q[1];n.ts=p.id===centre?22:11;n.to=1;n.a.classList.remove('inner','dim');n.a.classList.toggle('centre',p.id===centre);});
-    drawArms(D.batchShape,BSCALE);animate(1000);setTitle();modeBatch.classList.add('on');modeMine.classList.remove('on');
-    flyTo(fitBox(0,0,R1*BSCALE*1.08),1000);}
+    people.forEach(function(p){var n=nodes[p.id],q=D.batch[p.id]||[0,0],sz=(D.batchSizes||{})[p.id]||0;n.tx=q[0];n.ty=q[1];n.ts=8+26*sz+(p.id===centre?8:0);n.to=1;
+      n.a.classList.remove('inner','far','dim');n.a.classList.toggle('centre',p.id===centre);});
+    drawBatch();animate(1000);setTitle();modeBatch.classList.add('on');modeMine.classList.remove('on');
+    flyTo(batchFit(),1000);}
 
   // ---- opening someone's galaxy: fetch once, glide, update the address and the list below ----
   function load(id){if(cache[id])return Promise.resolve(cache[id]);
@@ -175,7 +185,7 @@ export const galaxyScript = String.raw`(function(){
   // ---- overlay: trail of faces, search, mode buttons, zoom ----
   var top=h('div','gx-top'), trailEl=h('div','gx-trail'), searchBox=h('div','gx-search'), q=h('input'), results=h('div','gx-results');
   q.type='search';q.placeholder='Find a batchmate';q.setAttribute('aria-label','Find a batchmate');searchBox.append(q,results);top.append(trailEl,searchBox);
-  var modes=h('div','gx-modes'), modeMine=h('button','on','My galaxy'), modeBatch=h('button','','Whole batch');modeMine.type=modeBatch.type='button';modes.append(modeMine,modeBatch);
+  var modes=h('div','gx-modes'), modeMine=h('button','on','My galaxy'), modeBatch=h('button','','Dhoom Nebula');modeMine.type=modeBatch.type='button';modes.append(modeMine,modeBatch);
   var tools=h('div','gx-tools'), zin=h('button','','+'), zout=h('button','','−'), fit=h('button','','⤢');
   [zin,zout,fit].forEach(function(b){b.type='button';});zin.setAttribute('aria-label','Zoom in');zout.setAttribute('aria-label','Zoom out');fit.setAttribute('aria-label','Show everything');tools.append(zin,zout,fit);
   var tip=h('div','gx-tip');tip.hidden=true;stage.append(tip);
@@ -185,7 +195,7 @@ export const galaxyScript = String.raw`(function(){
   modeBatch.onclick=showBatch;
   zin.onclick=function(){flyTo(fitBox(cam.x+cam.w/2,cam.y+cam.h/2,Math.min(cam.w,cam.h)/2/1.6),300);};
   zout.onclick=function(){flyTo(fitBox(cam.x+cam.w/2,cam.y+cam.h/2,Math.min(cam.w,cam.h)/2*1.6),300);};
-  fit.onclick=function(){flyTo(mode==='batch'?fitBox(0,0,R1*BSCALE*1.08):fitBox(0,0,FOCUS));};
+  fit.onclick=function(){flyTo(mode==='batch'?batchFit():fitBox(0,0,FOCUS));};
   function renderTrail(){trailEl.replaceChildren();trail.forEach(function(id,k){if(k)trailEl.append(h('span','gx-sep','›'));
     var b=h('button','gx-chip'+(id===centre&&mode==='focus'?' on':''));b.type='button';b.append(h('i','',initials(id)),document.createTextNode(first(id)));
     b.onclick=function(){openGalaxy(id);};trailEl.append(b);});trailEl.scrollLeft=1e4;}
@@ -239,15 +249,15 @@ export const galaxyScript = String.raw`(function(){
     meetBtn.hidden=id===VIEWER||p.memorial||!D.catchup;meetBtn.textContent=picked[id]?'On your catch-up list':'Catch up at the reunion';
     profile.href='/people/'+id;profile.hidden=id===VIEWER;
     card.classList.add('open');
-    // their closest five light up as curved lines
+    // their closest light up: in a galaxy, curved lines to their five closest; in the whole batch, their ties
     linksG.replaceChildren();var a=nodes[id];
-    var mine=cache[id];var drawTo=function(sp){if(selected!==id)return;linksG.replaceChildren();
+    if(mode==='batch'){var close3=batchFocus(id);stat.textContent=close3.length?'Closest: '+close3.map(first).join(', '):'No photos with batchmates yet';}
+    else{var drawTo=function(sp){if(selected!==id)return;linksG.replaceChildren();
       sp.stars.filter(function(x){return x.id!==id;}).slice(0,5).forEach(function(x){var b=nodes[x.id];if(!b||b.to<.5)return;
-        var mx=(a.tx+b.tx)/2,my=(a.ty+b.ty)/2,dx=b.tx-a.tx,dy=b.ty-a.ty;el('path',{d:'M'+a.tx+','+a.ty+'Q'+(mx-dy*.18)+','+(my+dx*.18)+' '+b.tx+','+b.ty,'class':'gx-link'},linksG);});
-      if(mode==='batch'){var keep={};keep[id]=true;sp.stars.slice(0,6).forEach(function(x){keep[x.id]=true;});people.forEach(function(o){nodes[o.id].a.classList.toggle('dim',!keep[o.id]);});}};
-    if(mine)drawTo(mine);else load(id).then(drawTo).catch(function(){});
+        var mx=(a.tx+b.tx)/2,my=(a.ty+b.ty)/2,dx=b.tx-a.tx,dy=b.ty-a.ty;el('path',{d:'M'+a.tx+','+a.ty+'Q'+(mx-dy*.18)+','+(my+dx*.18)+' '+b.tx+','+b.ty,'class':'gx-link'},linksG);});};
+      if(cache[id])drawTo(cache[id]);else load(id).then(drawTo).catch(function(){});}
     semantic();}
-  function deselect(){clearTimeout(hoverOn);clearTimeout(hoverOff);pinned=false;for(var k in spokes)spokes[k].classList.remove('on');selected=null;card.classList.remove('open');linksG.replaceChildren();people.forEach(function(o){nodes[o.id].a.classList.remove('sel','dim');});semantic();}
+  function deselect(){clearTimeout(hoverOn);clearTimeout(hoverOff);pinned=false;edgeEls.forEach(function(l){l.classList.remove('on','faded');});for(var k in spokes)spokes[k].classList.remove('on');selected=null;card.classList.remove('open');linksG.replaceChildren();people.forEach(function(o){nodes[o.id].a.classList.remove('sel','dim');});semantic();}
   addEventListener('keydown',function(e){if(e.target===q)return;if(e.key==='Escape')deselect();else if(e.key==='+'||e.key==='=')zin.click();else if(e.key==='-')zout.click();});
 
   // ---- the list under the map ----
@@ -265,7 +275,7 @@ export const galaxyScript = String.raw`(function(){
   // ---- start: stars arrive from their places in the batch ----
   people.forEach(function(p){var n=nodes[p.id],q=D.batch[p.id]||[0,0];n.x=q[0];n.y=q[1];n.s=3;n.o=0;paint(n);});
   cam=fitBox(0,0,FOCUS);applyCam();showGalaxy(D.galaxy,false);
-  addEventListener('resize',function(){flyTo(mode==='batch'?fitBox(0,0,R1*BSCALE*1.08):fitBox(0,0,FOCUS),1);});
+  addEventListener('resize',function(){flyTo(mode==='batch'?batchFit():fitBox(0,0,FOCUS),1);});
   var hash=/^#m(\d+)$/.exec(location.hash);if(hash&&nodes[Number(hash[1])])setTimeout(function(){showCard(Number(hash[1]));},950);
 })();`;
 
@@ -304,7 +314,7 @@ export const galaxyCSS = `
 .galaxy-stage{position:relative;margin:1rem 0;background:#14110f;border-radius:1.2rem;overflow:hidden;height:min(80vh,860px);min-height:420px;color:#f3e9dc}
 .galaxy-svg{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab;font-family:var(--sans)}
 .galaxy-svg.dragging{cursor:grabbing}
-.gx-arm{fill:none;stroke:#e0a95a;stroke-linecap:round}.gx-guide{fill:none;stroke:#c08a3e;stroke-opacity:.45;stroke-width:2;stroke-dasharray:6 12}
+.gx-bedge{stroke:#e0a95a;stroke-opacity:.22;stroke-linecap:round;transition:stroke-opacity .2s}.gx-bedge.on{stroke:#f6d28f;stroke-opacity:.95}.gx-bedge.faded{stroke-opacity:.05}.gx-guide{fill:none;stroke:#c08a3e;stroke-opacity:.45;stroke-width:2;stroke-dasharray:6 12}
 .gx-node.far .gx-init{display:none}.gx-dust{fill:#fff3dc}
 .gx-node{cursor:pointer;outline:none}.gx-disc{fill:#4a3c34}.gx-ring{fill:none;stroke:#fffcf6;stroke-opacity:.55;stroke-width:1.5}
 .gx-node.inner .gx-ring{stroke:#e0a95a;stroke-opacity:1;stroke-width:3}.gx-node.centre .gx-ring{stroke:#b4583f;stroke-opacity:1;stroke-width:5}

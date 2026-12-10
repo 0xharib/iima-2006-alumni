@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { body } from './fixture.mjs';
 import { galaxyWorld } from './galaxy-world.mjs';
-import { refreshGalaxy, loadSnapshot, galaxySlice, batchSpiral, WORLD } from '../galaxy.mjs';
+import { refreshGalaxy, loadSnapshot, galaxySlice, batchMap, WORLD } from '../galaxy.mjs';
 
 async function world({mode = 'on'} = {}) {
   const w = galaxyWorld();
@@ -55,13 +55,18 @@ test('someone with no shared photos is a lone star, and an unknown id is empty',
   assert.deepEqual(galaxySlice(w.snap, 999).stars, []);
 });
 
-test('the whole batch is a spiral with everyone in it, most connected at the core', async () => {
+test('the whole batch is a network: everyone placed, each person\'s strongest ties as lines, bubbles by connectedness', async () => {
   const w = await world();
-  const b = batchSpiral(w.snap);
+  const b = batchMap(w.snap);
   assert.equal(Object.keys(b.positions).length, w.snap.people.length);
-  const d = id => Math.hypot(...b.positions[id]);
-  assert.ok(d(2) < d(29), 'the most connected sits nearer the core');
-  assert.equal(batchSpiral(w.snap), b, 'computed once per snapshot');
+  for (const [x, y] of Object.values(b.positions)) assert.ok(Math.abs(x) <= WORLD.scale / 2 && Math.abs(y) <= WORLD.scale / 2);
+  const ids = new Set(w.snap.people.map(p => p.id));
+  assert.ok(b.edges.length > 0 && b.edges.every(([x, y, wt]) => ids.has(x) && ids.has(y) && x < y && wt > 0));
+  const per = new Map(); for (const [x, y] of b.edges) { per.set(x, (per.get(x) || 0) + 1); per.set(y, (per.get(y) || 0) + 1); }
+  assert.ok(b.edges.length <= 3 * w.snap.people.length, 'about three ties per person, not a hairball');
+  assert.ok(Object.values(b.sizes).every(v => v >= 0 && v <= 1));
+  assert.ok(b.sizes[2] > b.sizes[29], 'the most connected gets the bigger bubble');
+  assert.equal(batchMap(w.snap), b, 'computed once per snapshot');
 });
 
 test('/galaxy/<id>.json lazily serves one galaxy: positions and shares, no raw pairs', async () => {
@@ -90,6 +95,8 @@ test('the page carries everyone once, the batch spiral and the opened galaxy', a
   assert.equal(d.people.length, w.snap.people.length);
   assert.ok(d.people.every(p => Object.keys(p).sort().join() === 'id,memorial,name,portrait'));
   assert.equal(Object.keys(d.batch).length, w.snap.people.length);
+  assert.ok(Array.isArray(d.batchEdges) && d.batchEdges.length > 0);
+  assert.equal(Object.keys(d.batchSizes).length, w.snap.people.length);
   assert.equal(d.people.find(p => p.id === 31).memorial, true);
   assert.ok(Array.isArray(d.picked) && typeof d.catchup === 'boolean');
 });

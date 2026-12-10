@@ -262,6 +262,13 @@ Portraits use the existing 96 and 256 widths.
   are to each other. This is kept because the groups are what make the picture worth looking at. It reveals no
   one's ranking or score.
 
+- **The batch view is the "Dhoom Nebula"** (11 Dec), not "Whole batch", and it is no longer a spiral: a network of
+  bubbles and lines. Positions come from a force layout of each person's five strongest ties, so friend circles form
+  islands and the people who bridge them sit between. Lines are each person's three strongest ties, thicker when
+  stronger. Bubbles grow with how connected someone is. Hovering someone lights their ties, fades everyone else and
+  names their closest three. A click opens their galaxy. Far-off circles are eased in towards the edge, not flattened,
+  and bubbles are nudged apart so none stack (layout version 3: the live map rebuilds once).
+
 ## Left to the builder
 
 The clustering algorithm, force-layout parameters, exact JSON field names, SVG animation details, portrait sizes

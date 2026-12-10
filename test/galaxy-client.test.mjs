@@ -135,3 +135,14 @@ test('a pinned card ignores passing hovers, and only the latest card fills the p
 test('"See all" is a plain link, not a photo box', () => {
   assert.match(galaxyCSS, /\.gx-strip a\.gx-more\{[^}]*aspect-ratio:auto/);
 });
+
+test('the whole batch is drawn as bubbles and lines, not a spiral', () => {
+  assert.doesNotMatch(galaxyScript, /function drawArms\(|batchShape|BSCALE/);
+  assert.match(galaxyScript, /function drawBatch\(\)/);
+  assert.match(galaxyScript, /'class':'gx-bedge'/);
+});
+
+test('the batch view is called the Dhoom Nebula', () => {
+  assert.ok(galaxyScript.includes("'Dhoom Nebula'"));
+  assert.ok(!/Whole batch|The whole batch/.test(galaxyScript));
+});
