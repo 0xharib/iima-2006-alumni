@@ -100,7 +100,7 @@ const SHOWN = `shown AS (
     UNION ALL
     SELECT p.id,'legacy/'||p.id||'/'||ROW_NUMBER() OVER(PARTITION BY p.id ORDER BY ph.object_key)
       FROM posts p JOIN photos ph ON ph.submission=p.origin WHERE ${VISIBLE})`;
-const MEMBERSHIP = `WITH ${SHOWN},
+const MEMBER_CTES = `${SHOWN},
   single AS (SELECT post,min(media) AS media FROM shown GROUP BY post HAVING count(*)=1),
   about AS (
     SELECT p.id AS post,p.subject AS member FROM posts p
@@ -108,12 +108,13 @@ const MEMBERSHIP = `WITH ${SHOWN},
     UNION SELECT ma.post,CAST(ma.target AS INTEGER) FROM memory_about ma
       WHERE ma.kind='person' AND NOT EXISTS(SELECT 1 FROM muted_subjects ms WHERE ms.post=ma.post)
     UNION SELECT t.post,t.member FROM tags t WHERE t.status='accepted'),
-  memory AS (SELECT s.media,a.member FROM single s JOIN about a ON a.post=s.post
+  memory AS (SELECT s.media,a.member,s.post FROM single s JOIN about a ON a.post=s.post
     WHERE NOT EXISTS(SELECT 1 FROM face_matches fm WHERE fm.media=s.media AND fm.member=a.member AND fm.state='removed')),
-  tagged AS (SELECT pt.media,CAST(pt.target AS INTEGER) AS member FROM active_photo_tags pt JOIN posts p ON p.id=pt.post
-    WHERE pt.kind='person' AND ${VISIBLE})
-  SELECT x.media,x.member FROM (SELECT media,member FROM tagged UNION SELECT media,member FROM memory) x
-  WHERE x.member IN (${PEOPLE}) ORDER BY x.media,x.member`;
+  tagged AS (SELECT pt.media,CAST(pt.target AS INTEGER) AS member,pt.post FROM active_photo_tags pt JOIN posts p ON p.id=pt.post
+    WHERE pt.kind='person' AND ${VISIBLE}),
+  inphoto AS (SELECT DISTINCT x.media,x.member,x.post FROM (SELECT media,member,post FROM tagged UNION SELECT media,member,post FROM memory) x
+    WHERE x.member IN (${PEOPLE}))`;
+const MEMBERSHIP = `WITH ${MEMBER_CTES} SELECT DISTINCT media,member FROM inphoto ORDER BY media,member`;
 
 const all = async (db, query, ...args) => (await db.prepare(query).bind(...args).all()).results;
 
@@ -356,4 +357,93 @@ export async function refreshGalaxy(env, {force = false, now = Date.now()} = {})
     console.error('galaxy refresh', error?.message);
     return 'failed';
   }
+}
+
+// ---- Slices for the page: only what one viewer may see -----------------------------------------------------------
+
+const ranked = snapshot => snapshot.input === 'affinity' ? affinityPairs(snapshot.pairs, snapshot.people.length) : snapshot.pairs;
+
+// Ring for a 1-based rank: 0 inner circle, 1 your gang, 2 familiar faces, 3 further out.
+const ringOf = rank => { const k = RINGS.findIndex(r => rank <= r.upTo); return k < 0 ? 3 : k; };
+const radiusOf = rank => {
+  const ring = ringOf(rank), from = ring ? RINGS[ring - 1].upTo + 1 : 1;
+  const span = ring < 3 ? RINGS[ring].upTo - from : 100;
+  const [r0, dr] = [[0.15, 0.03], [0.25, 0.04], [0.35, 0.05], [0.45, 0.03]][ring];
+  return r0 + dr * Math.min(1, span ? (rank - from) / span : 0);
+};
+
+// The viewer's galaxy. Everyone sharing a photo with the viewer, closest first, placed around the viewer (0.5, 0.5):
+// distance by rank, angle by group, so a group reads as one arm of the galaxy.
+export function viewerSlice(snapshot, me) {
+  const people = snapshot.people, idx = people.findIndex(p => p.id === me);
+  const shares = idx < 0 ? [] : sharesFor(ranked(snapshot), idx, snapshot.temperature);
+  const groupOf = new Map();
+  for (const g of snapshot.groups || []) for (const m of g.members) groupOf.set(m, g.id);
+  const list = shares.map((s, k) => ({person: people[s.j], rank: k + 1, share: s.share, photos: s.photos}));
+
+  // Sectors: one per group, ordered by the group's closest member; people in no group last.
+  const sectors = new Map();
+  for (const item of list) {
+    const key = groupOf.get(item.person.id) ?? '';
+    if (!sectors.has(key)) sectors.set(key, []);
+    sectors.get(key).push(item);
+  }
+  const order = [...sectors.keys()].sort((a, b) => (a === '') - (b === '') || sectors.get(a)[0].rank - sectors.get(b)[0].rank);
+  const gap = order.length > 1 ? 0.06 : 0, room = 2 * Math.PI - gap * order.length;
+  const groups = [];
+  let angle = -Math.PI / 2;
+  const placed = new Map();
+  for (const key of order) {
+    const items = sectors.get(key), width = room * items.length / Math.max(1, list.length);
+    items.forEach((item, k) => placed.set(item.person.id, angle + width * (k + 0.5) / items.length));
+    const g = (snapshot.groups || []).find(x => x.id === key);
+    if (g) groups.push({id: g.id, name: g.name, angle: Math.round((angle + width / 2) * 1e4) / 1e4, count: items.length});
+    angle += width + gap;
+  }
+
+  // Lines: two people within the viewer's rings who are each in the other's top 5 by raw closeness.
+  const near = new Set(list.filter(i => i.rank <= RINGS[2].upTo).map(i => people.indexOf(i.person)));
+  const top5 = new Map();
+  for (const i of near) top5.set(i, new Set(sharesFor(snapshot.pairs, i, 1).slice(0, 5).map(x => x.j)));
+  const lines = [];
+  for (const i of near) for (const j of top5.get(i)) if (i < j && near.has(j) && top5.get(j).has(i)) lines.push([people[i].id, people[j].id]);
+
+  const round = v => Math.round(v * 1e4) / 1e4;
+  const self = idx < 0 ? null : people[idx];
+  return {
+    me, computedAt: snapshot.computed_at, groups, lines,
+    people: [
+      ...(self ? [{id: self.id, name: self.name, portrait: self.portrait, memorial: self.memorial, ring: null, rank: null,
+        share: null, photos: null, x: 0.5, y: 0.5, group: groupOf.get(self.id) ?? null}] : []),
+      ...list.map(({person, rank, share, photos}) => {
+        const a = placed.get(person.id), r = radiusOf(rank);
+        return {id: person.id, name: person.name, portrait: rank <= RINGS[2].upTo ? person.portrait : null,
+          memorial: person.memorial, ring: ringOf(rank), rank, share, photos,
+          x: round(0.5 + r * Math.cos(a)), y: round(0.5 + r * Math.sin(a)), group: groupOf.get(person.id) ?? null};
+      }),
+    ],
+    neverCount: people.length - (self ? 1 : 0) - list.length,
+    thin: list.length < 3,
+  };
+}
+
+// The whole batch, for the zoom-out: positions and group names, no scores.
+export function batchSlice(snapshot, me) {
+  const idx = snapshot.people.findIndex(p => p.id === me);
+  const mine = new Set(idx < 0 ? [] : sharesFor(ranked(snapshot), idx, snapshot.temperature)
+    .slice(0, RINGS[2].upTo).map(s => snapshot.people[s.j].id));
+  return {
+    layout: snapshot.layout,
+    groups: (snapshot.groups || []).map(g => ({id: g.id, name: g.name, members: g.members})),
+    people: snapshot.people.map(p => ({id: p.id, name: p.name, memorial: p.memorial, mine: mine.has(p.id)})),
+  };
+}
+
+// Photos both members are in (same definition as the snapshot), newest memory first.
+export async function sharedPhotos(db, me, other) {
+  return all(db, `WITH ${MEMBER_CTES}
+    SELECT m.media,m.post,a.title AS album_title FROM inphoto m JOIN posts p ON p.id=m.post
+      LEFT JOIN memory_albums a ON a.post=m.post
+    WHERE m.member IN (?,?) GROUP BY m.media,m.post HAVING count(DISTINCT m.member)=2
+    ORDER BY p.created DESC,m.media DESC`, Number(me), Number(other));
 }

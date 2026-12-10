@@ -25,7 +25,8 @@ import { render, signIn, page, form, field, escape, whatsappRequirements, whatsa
 import { fonts } from './fonts.mjs';
 import { whatsappRoute } from './whatsapp.mjs';
 export { FaceContainer } from './faces.mjs';
-import { refreshGalaxy } from './galaxy.mjs';
+import { refreshGalaxy, galaxyMode, loadSnapshot, viewerSlice, batchSlice, sharedPhotos } from './galaxy.mjs';
+import { GALAXY_TITLE, galaxyPage, galaxyMissingPage, sharedPhotosPage } from './galaxy-view.mjs';
 import { SCAN_ALL_PEOPLE, faceAdminData, faceCron, faceRoute, faceSchema, forgetPostFaces, forgetTopicFaces, faceNudge, handleQueue, markRefs, photosOfYou, publishShadow, sweep } from './faces.mjs';
 import { completedProfilesCTE } from './completion.mjs';
 import { iimagesSchema, setYearbookHidden, yearbookEntry, yearbookPhotoKey } from './iimages2006.mjs';
@@ -97,7 +98,7 @@ export default {
         const html = (await response.text()).replace('<html lang="en" data-theme="dark"','<html lang="en" data-theme="light"');
         response = new Response(html,{status:response.status,headers:response.headers});
       }
-      const acceptedPage=/^\/(?:$|signin$|memories$|people(?:\/\d+)?$|reunion$|gallery$|photos-of-you$|topics(?:\/[\w-]+)?$|posts\/[\w-]+$|notifications$|compose$|wa\/(?:batch)?$)/;
+      const acceptedPage=/^\/(?:$|signin$|memories$|people(?:\/\d+)?$|reunion$|gallery$|photos-of-you$|galaxy$|topics(?:\/[\w-]+)?$|posts\/[\w-]+$|notifications$|compose$|wa\/(?:batch)?$)/;
       const automated=/bot|crawler|spider|preview|whatsapp|facebookexternalhit/i.test(request.headers.get('User-Agent')||'');
       const intent=(request.headers.get('Sec-Purpose')||'')+' '+(request.headers.get('Purpose')||'');
       if(request.method==='GET' && response.ok && acceptedPage.test(path) &&
@@ -1192,6 +1193,23 @@ async function route(req, env, record, setViewer, ctx) {
     return renderPage(row.name,page.person({...row,literary:literaryProfile(literary),lifeGenerated:!!String(details.life||'').trim()&&selected.filter(item=>item.field==='life').at(-1)?.source==='selected_enrichment',linkedin:imported['LinkedIn URL'],profileLinks:imported['Profile links']},attendanceNames[key===me?row.own_attendance:row.status],details,photos,stories,me,pilot,id(),Object.fromEntries(profilePhotos.map(photo=>[photo.slot,photo])),meet,key===me&&await faceSchema(db),yearbook,admin),member,{home:true,active:'/people'});
   }
 
+  // "Who did I hang with?": your own galaxy only; another member's ranking is never shown.
+  if ((path==='/galaxy' || path.startsWith('/galaxy/')) && !post) {
+    const mode=galaxyMode(env);
+    if (mode==='off' || (mode==='admin' && !admin)) return missing();
+    const snapshot=await loadSnapshot(env);
+    if (path==='/galaxy') {
+      if (!snapshot) return show(GALAXY_TITLE,galaxyMissingPage());
+      const meet=await meetSummary();
+      return show(GALAXY_TITLE,galaxyPage({slice:viewerSlice(snapshot,me),batch:batchSlice(snapshot,me),
+        uploaded:u.searchParams.get('uploaded')==='1',catchupAvailable:!!meet.available,picked:new Set((meet.picked||[]).map(p=>Number(p.id)))}));
+    }
+    const other=path.match(/^\/galaxy\/with\/(\d{1,9})$/);
+    if (!other || Number(other[1])===me) return missing();
+    const row=await one('SELECT r.id,r.name FROM roster r WHERE r.id=? AND NOT EXISTS(SELECT 1 FROM members m WHERE m.id=r.id AND m.suspended=1)',Number(other[1]));
+    if (!row) return missing();
+    return show('You and '+row.name,sharedPhotosPage(row,await sharedPhotos(db,me,row.id)));
+  }
   if (path==='/photos-of-you' && !post) return await faceSchema(db)?show('Photos of you',page.photosOfYou(await photosOfYou(db,me),Math.max(0,Math.min(300,Number(u.searchParams.get('removed'))||0)))):missing();
   if (path==='/profile') {
     if (!post) {
