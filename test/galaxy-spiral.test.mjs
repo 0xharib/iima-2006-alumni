@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { body } from './fixture.mjs';
 import { galaxyWorld } from './galaxy-world.mjs';
-import { refreshGalaxy, loadSnapshot, spiralSlice, batchSpiral, SPIRAL } from '../galaxy.mjs';
+import { refreshGalaxy, loadSnapshot, galaxySlice, batchSpiral, WORLD } from '../galaxy.mjs';
 
 async function world({mode = 'on'} = {}) {
   const w = galaxyWorld();
@@ -20,42 +20,39 @@ async function world({mode = 'on'} = {}) {
   return w;
 }
 
-test('a galaxy is a spiral: centre at the core, closest first, everyone inside the disc', async () => {
+test('a galaxy is rings around its centre: closest 5, then 10, then 25, then everyone else', async () => {
   const w = await world();
-  const s = spiralSlice(w.snap, 2);
-  assert.equal(s.center, 2);
-  const me = s.stars.find(p => p.id === 2); assert.deepEqual([me.x, me.y, me.rank], [0, 0, 0]);
-  const others = s.stars.filter(p => p.id !== 2);
+  const g = galaxySlice(w.snap, 2);
+  assert.equal(g.center, 2);
+  const me = g.stars.find(p => p.id === 2); assert.deepEqual([me.x, me.y, me.rank, me.ring], [0, 0, 0, null]);
+  const others = g.stars.filter(p => p.id !== 2), d = p => Math.hypot(p.x, p.y);
   assert.equal(others[0].id, 3);
   assert.deepEqual(others.map(p => p.rank), others.map((_, k) => k + 1));
-  const dist = p => Math.hypot(p.x, p.y);
-  for (const p of others) assert.ok(dist(p) >= SPIRAL.R0 - 1 && dist(p) <= SPIRAL.R1 + 1, `${p.id} at ${dist(p)}`);
-  assert.ok(others.every((p, k) => k === 0 || dist(p) >= dist(others[k - 1]) - 1e-6), 'further out by rank');
+  for (const p of others) {
+    const ring = p.rank <= 5 ? 0 : p.rank <= 15 ? 1 : p.rank <= 40 ? 2 : 3;
+    assert.equal(p.ring, ring);
+    const [lo, hi] = WORLD.rings[ring];
+    assert.ok(d(p) >= lo - 1 && d(p) <= hi + 1, `${p.id} ring ${ring} at ${d(p)}`);
+  }
   assert.ok(Math.abs(others.reduce((t, p) => t + p.share, 0) - 1) < 1e-9);
-  assert.ok(s.arms >= 2 && s.twist > 0);
+  assert.ok(others.every(p => typeof p.photos === 'number'));
 });
 
-test('a big share opens a visible gap after it', async () => {
+test('stars in a ring never overlap', async () => {
   const w = await world();
-  const o = spiralSlice(w.snap, 2).stars.filter(p => p.id !== 2), d = p => Math.hypot(p.x, p.y);
-  const gap01 = d(o[1]) - d(o[0]), typical = (d(o.at(-1)) - d(o[1])) / (o.length - 2);
-  assert.ok(gap01 > typical, `${gap01} vs ${typical}`);
+  const g = galaxySlice(w.snap, 2);
+  for (const ring of [0, 1, 2]) {
+    const s = g.stars.filter(p => p.ring === ring);
+    for (let a = 0; a < s.length; a++) for (let b = a + 1; b < s.length; b++)
+      assert.ok(Math.hypot(s[a].x - s[b].x, s[a].y - s[b].y) >= WORLD.gap[ring] - 1, `ring ${ring}`);
+  }
 });
 
-test('a more concentrated crowd winds tighter', async () => {
-  const w = await world();
-  const all = w.snap.people.map(p => spiralSlice(w.snap, p.id)).filter(s => s.stars.length > 2);
-  const byConc = [...all].sort((a, b) => a.concentration - b.concentration);
-  assert.ok(byConc.at(-1).concentration > byConc[0].concentration, 'fixture has different crowds');
-  assert.ok(byConc.at(-1).twist > byConc[0].twist);
-});
-
-test('someone with no shared photos is a lone star', async () => {
+test('someone with no shared photos is a lone star, and an unknown id is empty', async () => {
   const w = await world();
   w.sqlite.exec("INSERT INTO roster VALUES(40,'Loner','D1','')"); await refreshGalaxy(w.env, {force: true});
-  const s = spiralSlice(await loadSnapshot(w.env), 40);
-  assert.deepEqual(s.stars.map(p => p.id), [40]);
-  assert.deepEqual(spiralSlice(w.snap, 999).stars, []);
+  assert.deepEqual(galaxySlice(await loadSnapshot(w.env), 40).stars.map(p => p.id), [40]);
+  assert.deepEqual(galaxySlice(w.snap, 999).stars, []);
 });
 
 test('the whole batch is a spiral with everyone in it, most connected at the core', async () => {
@@ -74,7 +71,7 @@ test('/galaxy/<id>.json lazily serves one galaxy: positions and shares, no raw p
   assert.match(r.headers.get('Content-Type'), /application\/json/);
   const j = await r.json();
   assert.equal(j.center, 3);
-  assert.ok(j.stars.length > 1 && j.stars.every(p => 'x' in p && 'share' in p && 'photos' in p));
+  assert.ok(j.stars.length > 1 && j.stars.every(p => 'x' in p && 'share' in p && 'photos' in p && 'ring' in p));
   assert.ok(!('pairs' in j) && !('layout' in j));
   assert.equal((await w.call('/galaxy/999.json', w.c2)).status, 404);
   assert.equal((await w.call('/galaxy/3.json')).status !== 200, true);
@@ -89,7 +86,7 @@ test('the page carries everyone once, the batch spiral and the opened galaxy', a
   const w = await world();
   const html = await body(await w.call('/galaxy/3', w.c2));
   const d = JSON.parse(html.match(/<script type="application\/json" id="galaxy-data">([\s\S]*?)<\/script>/)[1]);
-  assert.equal(d.viewer, 2); assert.equal(d.spiral.center, 3);
+  assert.equal(d.viewer, 2); assert.equal(d.galaxy.center, 3);
   assert.equal(d.people.length, w.snap.people.length);
   assert.ok(d.people.every(p => Object.keys(p).sort().join() === 'id,memorial,name,portrait'));
   assert.equal(Object.keys(d.batch).length, w.snap.people.length);

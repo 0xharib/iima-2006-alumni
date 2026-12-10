@@ -587,15 +587,16 @@ function spiralOf(list, groupOf, spin, maxArms) {
   return {stars, twist: round(twist), spin: round(spin), arms, concentration: round(concentration)};
 }
 
-// One person's galaxy as a spiral around them. Served lazily at /galaxy/<id>.json.
-export function spiralSlice(snapshot, center) {
-  const idx = snapshot.people.findIndex(p => p.id === center);
-  const base = {center, computedAt: snapshot.computed_at};
-  if (idx < 0) return {...base, stars: [], twist: 0, spin: 0, arms: 0, concentration: 0};
-  const list = sharesFor(ranked(snapshot), idx, snapshot.temperature)
-    .map(s => ({id: snapshot.people[s.j].id, share: s.share, photos: s.photos}));
-  const sp = spiralOf(list, groupsOf(snapshot), (center * 2.399) % (2 * Math.PI), 4);
-  return {...base, ...sp, stars: [{id: center, x: 0, y: 0, rank: 0, share: null, photos: null}, ...sp.stars]};
+// One person's galaxy for the map: the ring layout (closest 5, next 10, next 25, then everyone else; see viewerSlice),
+// scaled into map coordinates around (0, 0). Served lazily at /galaxy/<id>.json.
+const SCALE = 2000;
+export const WORLD = {scale: SCALE, rings: [[0.15, 0.18], [0.25, 0.29], [0.35, 0.40], [0.45, 0.48]].map(r => r.map(v => v * SCALE)),
+  gap: STAR_GAP.map(v => v * SCALE)};
+export function galaxySlice(snapshot, center) {
+  const v = viewerSlice(snapshot, center);
+  const at = c => Math.round((c - 0.5) * SCALE * 10) / 10;
+  return {center, computedAt: snapshot.computed_at, thin: v.thin,
+    stars: v.people.map(p => ({id: p.id, rank: p.rank ?? 0, ring: p.ring, share: p.share, photos: p.photos, x: at(p.x), y: at(p.y)}))};
 }
 
 // The whole batch as one spiral: the most connected at the core, groups as arms, the rarely photographed far out.

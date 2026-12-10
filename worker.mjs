@@ -25,7 +25,7 @@ import { render, signIn, page, form, field, escape, whatsappRequirements, whatsa
 import { fonts } from './fonts.mjs';
 import { whatsappRoute } from './whatsapp.mjs';
 export { FaceContainer } from './faces.mjs';
-import { refreshGalaxy, galaxyMode, loadSnapshot, viewerSlice, sharedPhotos, galaxyCsv, hubCheck, spiralSlice, batchSpiral } from './galaxy.mjs';
+import { refreshGalaxy, galaxyMode, loadSnapshot, viewerSlice, sharedPhotos, galaxyCsv, hubCheck, galaxySlice, batchSpiral } from './galaxy.mjs';
 import { galaxyScript } from './galaxy-client.mjs';
 import { GALAXY_TITLE, galaxyPage, galaxyMissingPage, sharedPhotosPage, galaxyHomeCard, galaxyProfileStrip, galaxyAdmin } from './galaxy-view.mjs';
 import { SCAN_ALL_PEOPLE, faceAdminData, faceCron, faceRoute, faceSchema, forgetPostFaces, forgetTopicFaces, faceNudge, handleQueue, markRefs, photosOfYou, publishShadow, sweep } from './faces.mjs';
@@ -1224,13 +1224,13 @@ async function route(req, env, record, setViewer, ctx) {
     }
     const snapshot=await loadSnapshot(env);
     // Another galaxy, fetched lazily by the map when someone opens it.
-    if (m[3]) return snapshot?Response.json(spiralSlice(snapshot,center.id),{headers:{'Cache-Control':'private, max-age=60'}}):missing();
+    if (m[3]) return snapshot?Response.json(galaxySlice(snapshot,center.id),{headers:{'Cache-Control':'private, max-age=60'}}):missing();
     const title=center.id===me?GALAXY_TITLE:'Who did '+(String(center.name||'').trim().split(/\s+/)[0]||'they')+' hang with?';
     if (!snapshot) return show(title,galaxyMissingPage());
     const meet=await meetSummary();
     const picked=new Set((meet.picked||[]).map(p=>Number(p.id))), shape=batchSpiral(snapshot);
     // The map: everyone once (names, portraits), the batch spiral, and the opened galaxy; other galaxies load lazily.
-    const map={viewer:me,spiral:spiralSlice(snapshot,center.id),batch:shape.positions,batchShape:{twist:shape.twist,spin:shape.spin,arms:shape.arms},
+    const map={viewer:me,galaxy:galaxySlice(snapshot,center.id),batch:shape.positions,batchShape:{twist:shape.twist,spin:shape.spin,arms:shape.arms},
       people:snapshot.people.map(p=>({id:p.id,name:p.name,portrait:p.portrait,memorial:!!p.memorial})),picked:[...picked],catchup:!!meet.available};
     return show(title,galaxyPage({slice:viewerSlice(snapshot,center.id),map,viewer:me,centerName:center.name,
       uploaded:u.searchParams.get('uploaded')==='1',catchupAvailable:!!meet.available,picked}));

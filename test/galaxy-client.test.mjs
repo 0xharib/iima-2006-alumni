@@ -76,3 +76,13 @@ test('animation progress never goes below zero (a frame can be stamped before th
   assert.doesNotMatch(galaxyScript, /var k=Math\.min\(1,\(now-t0\)\/ms\)/);
   assert.equal((galaxyScript.match(/var k=Math\.max\(0,Math\.min\(1,\(now-t0\)\/ms\)\)/g) || []).length, 2);
 });
+
+test('the breadcrumb is always You and the galaxy on screen, never a chain', () => {
+  assert.match(galaxyScript, /trail=id===VIEWER\?\[VIEWER\]:\[VIEWER,id\]/);
+  assert.doesNotMatch(galaxyScript, /trail\.concat/);
+});
+
+test('your galaxy is drawn as rings (5, 10, 25), not spiral arms', () => {
+  assert.match(galaxyScript, /function drawRings\(/);
+  assert.match(galaxyScript, /D\.galaxy/);
+});

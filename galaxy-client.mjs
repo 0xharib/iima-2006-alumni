@@ -12,9 +12,8 @@ export const galaxyScript = String.raw`(function(){
   var reduce=!!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   var people=D.people, byId={}; people.forEach(function(p){byId[p.id]=p;});
   var picked={}; (D.picked||[]).forEach(function(id){picked[id]=true;});
-  var cache={}; cache[D.spiral.center]=D.spiral;
-  var mode='focus', centre=D.spiral.center, current=D.spiral, selected=null, trail=[VIEWER];
-  if(centre!==VIEWER)trail.push(centre);
+  var cache={}; cache[D.galaxy.center]=D.galaxy;
+  var mode='focus', centre=D.galaxy.center, current=D.galaxy, selected=null, trail=centre===VIEWER?[VIEWER]:[VIEWER,centre];
   function el(n,a,p){var e=document.createElementNS(NS,n);for(var k in a)e.setAttribute(k,a[k]);if(p)p.appendChild(e);return e;}
   function h(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
   function first(id){return id===VIEWER?'You':String(byId[id]&&byId[id].name||'').trim().split(/\s+/)[0];}
@@ -52,7 +51,18 @@ export const galaxyScript = String.raw`(function(){
     if(n.img){n.img.setAttribute('x',-n.s);n.img.setAttribute('y',-n.s);n.img.setAttribute('width',2*n.s);n.img.setAttribute('height',2*n.s);}
     n.a.style.opacity=n.o;n.a.style.pointerEvents=n.o<.3?'none':'';}
 
-  // ---- arms and stardust drawn from a spiral's shape ----
+  // ---- a galaxy: unlabelled rings (closest 5, next 10, next 25) with a soft core and stardust ----
+  var RINGS=[330,540,750], FOCUS=1000;
+  function drawRings(){
+    armsG.replaceChildren();dustG.replaceChildren();armsG.removeAttribute('transform');dustG.removeAttribute('transform');
+    el('circle',{r:260,fill:'url(#galaxy-core)'},armsG);
+    RINGS.forEach(function(r){el('circle',{r:r,'class':'gx-guide'},armsG);});
+    var seed=Math.floor(centre*7919)+3;function rnd(){seed=(seed*48271+11)%2147483647;return seed/2147483647;}
+    for(var k=0;k<320;k++){var r=120+880*Math.sqrt(rnd()),th=rnd()*2*Math.PI;
+      el('circle',{cx:(r*Math.cos(th)).toFixed(1),cy:(r*Math.sin(th)).toFixed(1),r:(.6+rnd()*1.8).toFixed(2),'class':'gx-dust','fill-opacity':(.1+rnd()*.4).toFixed(2)},dustG);}
+    el('circle',{r:90,fill:'url(#galaxy-glow)'},armsG);
+  }
+  // ---- the whole batch: spiral arms and stardust drawn from the batch spiral's shape ----
   function drawArms(shape,scale){
     armsG.replaceChildren();dustG.replaceChildren();
     armsG.setAttribute('transform','scale('+scale+')');dustG.setAttribute('transform','scale('+scale+')');
@@ -103,17 +113,19 @@ export const galaxyScript = String.raw`(function(){
   function animate(ms){var t0=performance.now();ms=reduce?1:(ms||900);people.forEach(function(p){var n=nodes[p.id];n.fx=n.x;n.fy=n.y;n.fs=n.s;n.fo=n.o;});cancelAnimationFrame(tween);
     function step(now){var k=Math.max(0,Math.min(1,(now-t0)/ms));k=1-Math.pow(1-k,3);people.forEach(function(p){var n=nodes[p.id];n.x=n.fx+(n.tx-n.fx)*k;n.y=n.fy+(n.ty-n.fy)*k;n.s=n.fs+(n.ts-n.fs)*k;n.o=n.fo+(n.to-n.fo)*k;paint(n);});semantic();if(k<1)tween=requestAnimationFrame(step);}
     tween=requestAnimationFrame(step);}
+  // Rings: size by ring, a little bigger for a bigger share; beyond the third ring, small dots.
   function layoutGalaxy(sp){
     var at={},max=0;sp.stars.forEach(function(s){at[s.id]=s;if(s.share>max)max=s.share;});
-    people.forEach(function(p){var n=nodes[p.id],s=at[p.id];n.a.classList.remove('centre','inner','dim');
-      if(p.id===sp.center){n.tx=0;n.ty=0;n.ts=40;n.to=1;n.a.classList.add('centre');}
-      else if(s){n.tx=s.x;n.ty=s.y;n.ts=7+26*Math.sqrt(s.share/(max||1));n.to=1;if(s.rank<=5)n.a.classList.add('inner');}
-      else{var q=D.batch[p.id]||[1,0],a=Math.atan2(q[1],q[0]);n.tx=Math.cos(a)*R1*1.3;n.ty=Math.sin(a)*R1*1.3;n.ts=3;n.to=.22;}});
+    people.forEach(function(p){var n=nodes[p.id],s=at[p.id];n.a.classList.remove('centre','inner','far','dim');
+      if(p.id===sp.center){n.tx=0;n.ty=0;n.ts=84;n.to=1;n.a.classList.add('centre');}
+      else if(s&&s.ring<3){n.tx=s.x;n.ty=s.y;n.ts=[60,48,38][s.ring]+16*(max?s.share/max:0);n.to=1;if(s.ring===0)n.a.classList.add('inner');}
+      else if(s){n.tx=s.x;n.ty=s.y;n.ts=11;n.to=.75;n.a.classList.add('far');}
+      else{var q=D.batch[p.id]||[1,0],a=Math.atan2(q[1],q[0]);n.tx=Math.cos(a)*1150;n.ty=Math.sin(a)*1150;n.ts=5;n.to=.2;}});
   }
   function setTitle(){var h1=document.querySelector('main h1');var text=mode==='batch'?'The whole batch':centre===VIEWER?'Who did I hang with?':'Who did '+first(centre)+' hang with?';if(h1)h1.textContent=text;}
-  function showGalaxy(sp,fly){mode='focus';current=sp;centre=sp.center;deselect();layoutGalaxy(sp);drawArms(sp,1);animate();setTitle();
+  function showGalaxy(sp,fly){mode='focus';current=sp;centre=sp.center;deselect();layoutGalaxy(sp);drawRings();animate();setTitle();
     modeMine.classList.toggle('on',true);modeBatch.classList.remove('on');modeMine.textContent=centre===VIEWER?'My galaxy':first(centre)+'’s galaxy';renderTrail();
-    if(fly!==false)flyTo(fitBox(0,0,R1*1.08));}
+    if(fly!==false)flyTo(fitBox(0,0,FOCUS));}
   function showBatch(){mode='batch';deselect();
     people.forEach(function(p){var n=nodes[p.id],q=D.batch[p.id]||[0,0];n.tx=q[0];n.ty=q[1];n.ts=p.id===centre?22:11;n.to=1;n.a.classList.remove('inner','dim');n.a.classList.toggle('centre',p.id===centre);});
     drawArms(D.batchShape,BSCALE);animate(1000);setTitle();modeBatch.classList.add('on');modeMine.classList.remove('on');
@@ -126,11 +138,11 @@ export const galaxyScript = String.raw`(function(){
   var ticket=0;
   function openGalaxy(id,push){var mine=++ticket;
     load(id).then(function(sp){if(mine!==ticket)return;
-      var at=trail.indexOf(id);trail=at>=0?trail.slice(0,at+1):trail.concat([id]).slice(-8);
+      trail=id===VIEWER?[VIEWER]:[VIEWER,id];
       if(push!==false&&history.pushState)history.pushState({galaxy:id},'',urlFor(id));
       showGalaxy(sp);refreshList(id);}).catch(function(){if(mine===ticket)location.href=urlFor(id);});}
   window.addEventListener('popstate',function(){var m=/^\/galaxy(?:\/(\d+))?$/.exec(location.pathname);if(!m)return;var id=m[1]?Number(m[1]):VIEWER;
-    var at=trail.indexOf(id);trail=at>=0?trail.slice(0,at+1):[VIEWER].concat(id===VIEWER?[]:[id]);
+    trail=id===VIEWER?[VIEWER]:[VIEWER,id];
     var mine=++ticket;load(id).then(function(sp){if(mine!==ticket)return;showGalaxy(sp);refreshList(id);}).catch(function(){if(mine===ticket)location.reload();});});
   if(history.replaceState)history.replaceState({galaxy:centre},'',location.href);
   // The ranked list under the map follows the galaxy on screen (it is the same page, fetched in the background).
@@ -146,14 +158,14 @@ export const galaxyScript = String.raw`(function(){
   [zin,zout,fit].forEach(function(b){b.type='button';});zin.setAttribute('aria-label','Zoom in');zout.setAttribute('aria-label','Zoom out');fit.setAttribute('aria-label','Show everything');tools.append(zin,zout,fit);
   var hint=h('p','gx-hint','Drag to move · pinch or scroll to zoom · tap someone');
   stage.append(top,modes,tools,hint);setTimeout(function(){hint.classList.add('gone');},6000);
-  modeMine.onclick=function(){if(mode==='batch')showGalaxy(current);else{trail=[VIEWER];openGalaxy(VIEWER);}};
+  modeMine.onclick=function(){if(mode==='batch')showGalaxy(current);else openGalaxy(VIEWER);};
   modeBatch.onclick=showBatch;
   zin.onclick=function(){flyTo(fitBox(cam.x+cam.w/2,cam.y+cam.h/2,Math.min(cam.w,cam.h)/2/1.6),300);};
   zout.onclick=function(){flyTo(fitBox(cam.x+cam.w/2,cam.y+cam.h/2,Math.min(cam.w,cam.h)/2*1.6),300);};
-  fit.onclick=function(){flyTo(mode==='batch'?fitBox(0,0,R1*BSCALE*1.08):fitBox(0,0,R1*1.08));};
+  fit.onclick=function(){flyTo(mode==='batch'?fitBox(0,0,R1*BSCALE*1.08):fitBox(0,0,FOCUS));};
   function renderTrail(){trailEl.replaceChildren();trail.forEach(function(id,k){if(k)trailEl.append(h('span','gx-sep','›'));
     var b=h('button','gx-chip'+(id===centre&&mode==='focus'?' on':''));b.type='button';b.append(h('i','',initials(id)),document.createTextNode(first(id)));
-    b.onclick=function(){trail=trail.slice(0,k+1);openGalaxy(id);};trailEl.append(b);});trailEl.scrollLeft=1e4;}
+    b.onclick=function(){openGalaxy(id);};trailEl.append(b);});trailEl.scrollLeft=1e4;}
   var hits=[],hl=0;
   q.addEventListener('input',function(){var s=q.value.trim().toLowerCase();hits=s?people.filter(function(p){return String(p.name).toLowerCase().indexOf(s)>=0;}).slice(0,7):[];hl=0;drawHits();});
   q.addEventListener('keydown',function(e){if(e.key==='ArrowDown'){hl=Math.min(hits.length-1,hl+1);drawHits();e.preventDefault();}else if(e.key==='ArrowUp'){hl=Math.max(0,hl-1);drawHits();e.preventDefault();}
@@ -213,12 +225,12 @@ export const galaxyScript = String.raw`(function(){
         var grid=new DOMParser().parseFromString(html,'text/html').querySelector('.galaxy-shared-grid'),holder=d.querySelector('p');
         if(grid&&holder)d.replaceChild(document.importNode(grid,true),holder);}).catch(function(){});});});}
   bindList();
-  var back=section.querySelector('.galaxy-back a');if(back)back.addEventListener('click',function(ev){if(!plain(ev))return;ev.preventDefault();trail=[VIEWER];openGalaxy(VIEWER);});
+  var back=section.querySelector('.galaxy-back a');if(back)back.addEventListener('click',function(ev){if(!plain(ev))return;ev.preventDefault();openGalaxy(VIEWER);});
 
   // ---- start: stars arrive from their places in the batch ----
   people.forEach(function(p){var n=nodes[p.id],q=D.batch[p.id]||[0,0];n.x=q[0];n.y=q[1];n.s=3;n.o=0;paint(n);});
-  cam=fitBox(0,0,R1*1.08);applyCam();showGalaxy(D.spiral,false);
-  addEventListener('resize',function(){flyTo(mode==='batch'?fitBox(0,0,R1*BSCALE*1.08):fitBox(0,0,R1*1.08),1);});
+  cam=fitBox(0,0,FOCUS);applyCam();showGalaxy(D.galaxy,false);
+  addEventListener('resize',function(){flyTo(mode==='batch'?fitBox(0,0,R1*BSCALE*1.08):fitBox(0,0,FOCUS),1);});
   var hash=/^#m(\d+)$/.exec(location.hash);if(hash&&nodes[Number(hash[1])])setTimeout(function(){select(Number(hash[1]));},950);
 })();`;
 
@@ -257,7 +269,8 @@ export const galaxyCSS = `
 .galaxy-stage{position:relative;margin:1rem 0;background:#14110f;border-radius:1.2rem;overflow:hidden;height:min(80vh,860px);min-height:420px;color:#f3e9dc}
 .galaxy-svg{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab;font-family:var(--sans)}
 .galaxy-svg.dragging{cursor:grabbing}
-.gx-arm{fill:none;stroke:#e0a95a;stroke-linecap:round}.gx-dust{fill:#fff3dc}
+.gx-arm{fill:none;stroke:#e0a95a;stroke-linecap:round}.gx-guide{fill:none;stroke:#c08a3e;stroke-opacity:.45;stroke-width:2;stroke-dasharray:6 12}
+.gx-node.far .gx-init{display:none}.gx-dust{fill:#fff3dc}
 .gx-node{cursor:pointer;outline:none}.gx-disc{fill:#4a3c34}.gx-ring{fill:none;stroke:#fffcf6;stroke-opacity:.55;stroke-width:1.5}
 .gx-node.inner .gx-ring{stroke:#e0a95a;stroke-opacity:1;stroke-width:3}.gx-node.centre .gx-ring{stroke:#b4583f;stroke-opacity:1;stroke-width:5}
 .gx-node.is-you .gx-ring{stroke:#b4583f;stroke-opacity:1;stroke-width:3}

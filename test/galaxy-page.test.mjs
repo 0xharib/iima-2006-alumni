@@ -122,13 +122,13 @@ test('shares are one-directional', async () => {
   const from2 = viewerSlice(snap, 2).people.find(p => p.id === 3).share;
   const from3 = viewerSlice(snap, 3).people.find(p => p.id === 2).share;
   assert.notEqual(from2, from3);
-  assert.equal(data(await body(await w.page('/galaxy?member=3'))).spiral.center, 2);   // the query is ignored
+  assert.equal(data(await body(await w.page('/galaxy?member=3'))).galaxy.center, 2);   // the query is ignored
 });
 
 test('tapping a person opens their galaxy: /galaxy/<id> is centred on them', async () => {
   const w = await world();
   const html = await body(await w.page('/galaxy/3'));
-  assert.equal(data(html).spiral.center, 3);
+  assert.equal(data(html).galaxy.center, 3);
   assert.equal(data(html).viewer, 2);
   assert.match(html, /Who did Third hang with\?/);
   assert.match(html, /href="\/galaxy"[^>]*>Back to your galaxy/);
@@ -139,7 +139,7 @@ test('tapping a person opens their galaxy: /galaxy/<id> is centred on them', asy
 test('your own galaxy has no back link, and /galaxy/<you> is your galaxy', async () => {
   const w = await world();
   assert.doesNotMatch(await body(await w.page()), /Back to your galaxy/);
-  assert.equal(data(await body(await w.page('/galaxy/2'))).spiral.center, 2);
+  assert.equal(data(await body(await w.page('/galaxy/2'))).galaxy.center, 2);
 });
 
 test('every row links to that person\'s galaxy; you appear as "You" with no catch-up form', async () => {

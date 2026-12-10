@@ -236,6 +236,10 @@ Portraits use the existing 96 and 256 widths.
   batch". The page sends everyone once (names, portraits, batch spiral) plus the opened galaxy; other galaxies load
   lazily from `/galaxy/<id>.json` (`spiralSlice` in galaxy.mjs). Names and photos appear as stars grow on screen. The
   list under the map follows the galaxy on screen and stays the no-JavaScript and screen-reader version.
+- **Rings, not spiral arms, for a person's galaxy (Hari, 23:57).** Each galaxy is back to rings: closest 5, next 10,
+  next 25, then everyone else (`galaxySlice` scales the ring layout into map coordinates), with all of the map's
+  interactivity kept. The whole batch stays a spiral. The breadcrumb is always "You › the galaxy on screen", never a
+  chain of hops.
 - **Scoring is a softmax, and need not be symmetric** (see The score).
 - **Sachin is included, with a memorial mark.** He is a normal star in others' galaxies and in the zoom-out, with a
   small memorial mark. His panel links to `/remembering-sachin` and has no catch-up button. His homage page is
