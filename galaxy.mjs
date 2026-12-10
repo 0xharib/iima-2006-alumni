@@ -508,3 +508,29 @@ export async function sharedPhotos(db, a, b) {
     WHERE m.member IN (?,?) GROUP BY m.media,m.post HAVING count(DISTINCT m.member)=2
     ORDER BY p.created DESC,m.media DESC`, Number(a), Number(b));
 }
+
+// ---- Admin ------------------------------------------------------------------------------------------------------
+
+// Who appears in the most people's top 5. If one or two people top nearly everyone's list only because they are in
+// most photos, switch GALAXY_INPUT to 'affinity'.
+export function hubCheck(snapshot) {
+  const counts = new Map(), pairs = ranked(snapshot);
+  snapshot.people.forEach((_, i) => sharesFor(pairs, i, snapshot.temperature).slice(0, 5)
+    .forEach(s => counts.set(s.j, (counts.get(s.j) || 0) + 1)));
+  return [...counts].sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, 10)
+    .map(([j, n]) => ({id: snapshot.people[j].id, name: snapshot.people[j].name, inTop5Of: n}));
+}
+
+// The N×N table. photos and raw are symmetric; share reads row → column (each row adds up to 100).
+const csvName = name => { let v = String(name ?? ''); if (/^[=+\-@]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; };
+export function galaxyCsv(snapshot, kind) {
+  const n = snapshot.people.length, m = Array.from({length: n}, () => new Array(n).fill(0));
+  if (kind === 'share') {
+    const pairs = ranked(snapshot);
+    for (let i = 0; i < n; i++) for (const s of sharesFor(pairs, i, snapshot.temperature)) m[i][s.j] = (s.share * 100).toFixed(2);
+  } else {
+    for (const [i, j, photos, raw] of snapshot.pairs) m[i][j] = m[j][i] = kind === 'photos' ? photos : raw.toFixed(4);
+  }
+  const names = snapshot.people.map(p => csvName(p.name));
+  return ',' + names.join(',') + '\n' + m.map((row, i) => names[i] + ',' + row.join(',')).join('\n') + '\n';
+}

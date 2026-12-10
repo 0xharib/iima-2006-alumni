@@ -25,9 +25,9 @@ import { render, signIn, page, form, field, escape, whatsappRequirements, whatsa
 import { fonts } from './fonts.mjs';
 import { whatsappRoute } from './whatsapp.mjs';
 export { FaceContainer } from './faces.mjs';
-import { refreshGalaxy, galaxyMode, loadSnapshot, viewerSlice, batchSlice, sharedPhotos } from './galaxy.mjs';
+import { refreshGalaxy, galaxyMode, loadSnapshot, viewerSlice, batchSlice, sharedPhotos, galaxyCsv, hubCheck } from './galaxy.mjs';
 import { galaxyScript } from './galaxy-client.mjs';
-import { GALAXY_TITLE, galaxyPage, galaxyMissingPage, sharedPhotosPage, galaxyHomeCard, galaxyProfileStrip } from './galaxy-view.mjs';
+import { GALAXY_TITLE, galaxyPage, galaxyMissingPage, sharedPhotosPage, galaxyHomeCard, galaxyProfileStrip, galaxyAdmin } from './galaxy-view.mjs';
 import { SCAN_ALL_PEOPLE, faceAdminData, faceCron, faceRoute, faceSchema, forgetPostFaces, forgetTopicFaces, faceNudge, handleQueue, markRefs, photosOfYou, publishShadow, sweep } from './faces.mjs';
 import { completedProfilesCTE } from './completion.mjs';
 import { iimagesSchema, setYearbookHidden, yearbookEntry, yearbookPhotoKey } from './iimages2006.mjs';
@@ -1850,9 +1850,22 @@ async function route(req, env, record, setViewer, ctx) {
       ...row,saved:!!details,missing:missingReunionDetails(reunionValues(row,parse(details)))
     }))));
   }
+  if (path==='/admin/galaxy.csv' && !post && admin) {
+    const kind=u.searchParams.get('kind');
+    if (!['photos','raw','share'].includes(kind)) return invalid('Choose photos, raw or share.');
+    const snapshot=await loadSnapshot(env);
+    if (!snapshot) return invalid('No galaxy computed yet.');
+    return new Response(galaxyCsv(snapshot,kind),{headers:{'Content-Type':'text/csv; charset=utf-8',
+      'Content-Disposition':`attachment; filename="galaxy-${kind}.csv"`,'Cache-Control':'private, no-store'}});
+  }
   if (path==='/admin/faces' && admin) {
-    if (!post) return show('Face tagging',page.adminFaces(await faceAdminData(env),Number(u.searchParams.get('queued'))||0,u.searchParams.has('published')?Number(u.searchParams.get('published')):NaN));
+    if (!post) {
+      const snapshot=await loadSnapshot(env).catch(()=>null);
+      return show('Face tagging',page.adminFaces(await faceAdminData(env),Number(u.searchParams.get('queued'))||0,u.searchParams.has('published')?Number(u.searchParams.get('published')):NaN)
+        +galaxyAdmin({mode:galaxyMode(env),snapshot,hubs:snapshot?hubCheck(snapshot):[],result:u.searchParams.get('galaxy')||''}));
+    }
     const action=str(await data(),'action',20);
+    if (action==='galaxy-refresh') return redirect('/admin/faces?galaxy='+await refreshGalaxy(env,{force:true}));
     if (action==='scan-all') return redirect('/admin/faces?queued='+await sweep(env,5000,SCAN_ALL_PEOPLE));
     if (action==='publish') {
       const published=await publishShadow(env);

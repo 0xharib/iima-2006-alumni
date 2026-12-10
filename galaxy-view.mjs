@@ -119,3 +119,18 @@ export function galaxyProfileStrip(slice) {
     `<li><a href="/galaxy#m${p.id}">${face(p)}<span>${e(firstName(p.name))}</span><small>${shareLabel(p.share)}</small></a></li>`).join('')}</ul>
     <p><a href="/galaxy">See your galaxy</a></p></section>`;
 }
+
+// The galaxy section of /admin/faces.
+export function galaxyAdmin({mode, snapshot, hubs = [], result = ''}) {
+  const when = snapshot ? new Intl.DateTimeFormat('en-IN', {dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata'}).format(new Date(snapshot.computed_at)) : '';
+  const results = {written: 'Galaxy recomputed.', unchanged: 'Nothing had changed.', recent: 'Recomputed in the last 4 minutes; try again shortly.',
+    failed: 'Recompute failed; see the Worker logs.', off: 'GALAXY is off.'};
+  return `<section class="galaxy-admin"><h2>Who did I hang with?</h2>
+  ${results[result] ? `<p role="status">${results[result]}</p>` : ''}
+  <p>GALAXY=${e(mode)} · ${mode === 'off' ? 'hidden from everyone' : mode === 'admin' ? 'visible to admins only' : 'visible to everyone'}</p>
+  ${snapshot ? `<p>Computed ${e(when)} IST · ${snapshot.people.length} people · ${snapshot.pairs.length} pairs · ${(snapshot.groups || []).length} groups · temperature ${snapshot.temperature.toFixed(3)} · ranking input ${e(snapshot.input)}</p>
+  <p>Download the table: <a href="/admin/galaxy.csv?kind=photos">photos together</a> · <a href="/admin/galaxy.csv?kind=raw">raw closeness</a> · <a href="/admin/galaxy.csv?kind=share">share of crowd</a></p>
+  <h3>In the most top-5 lists</h3><p>If one or two people top almost everyone's list only because they are in most photos, the ranking can be switched to favour who people are with in particular.</p>
+  <ol>${hubs.map(h => `<li>${e(h.name)}: ${h.inTop5Of}</li>`).join('')}</ol>` : '<p>No galaxy computed yet.</p>'}
+  <form method="post" action="/admin/faces">${hidden('action', 'galaxy-refresh')}<button type="submit">Recompute galaxy now</button></form></section>`;
+}
