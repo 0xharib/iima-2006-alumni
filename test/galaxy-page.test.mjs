@@ -45,7 +45,7 @@ test('page shows title, upload button, ranked text list with shares and the data
   const order = [...html.matchAll(/<li id="m(\d+)"/g)].map(m => Number(m[1]));
   assert.deepEqual(order.slice(0, 1), [3]);
   assert.deepEqual(order.sort(), [1, 3, 4, 5, 6]);
-  assert.match(html, /1 batchmate you've never shared a frame with/);   // only 7
+  assert.match(html, /1 batchmate you've never been caught in a frame with\. Yet\./);   // only 7
 });
 
 test('the slice: rings, shares adding to 100, positions inside the square, no-one unrelated', async () => {
@@ -90,7 +90,7 @@ test('names cannot break out of the JSON block', async () => {
 test('no snapshot yet shows the drawing message', async () => {
   const w = galaxyWorld(); w.env.GALAXY = 'on';
   const html = await body(await w.call('/galaxy', await w.session(2, 'aa02')));
-  assert.match(html, /Your galaxy is being drawn\. Check back in 15 minutes\./);
+  assert.match(html, /Still joining the dots\. Check back in a bit\./);
 });
 
 test('a viewer missing from the snapshot, and a thin galaxy, show the thin message', async () => {
@@ -106,8 +106,8 @@ test('a viewer missing from the snapshot, and a thin galaxy, show the thin messa
 test('uploaded=1 shows the update time', async () => {
   const w = await world();
   assert.match(await body(await w.page('/galaxy?uploaded=1')),
-    /Thanks\. We look for faces every 15 minutes, so your galaxy will update by about \d\d:\d\d\./);
-  assert.doesNotMatch(await body(await w.page()), /Thanks\. We look for faces/);
+    /Got them\. Give us till about \d\d:\d\d to spot everyone in there\./);
+  assert.doesNotMatch(await body(await w.page()), /Got them\./);
 });
 
 test('nextUpdateLabel', () => {

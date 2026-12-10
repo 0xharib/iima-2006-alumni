@@ -27,7 +27,7 @@ import { whatsappRoute } from './whatsapp.mjs';
 export { FaceContainer } from './faces.mjs';
 import { refreshGalaxy, galaxyMode, loadSnapshot, viewerSlice, batchSlice, sharedPhotos } from './galaxy.mjs';
 import { galaxyScript } from './galaxy-client.mjs';
-import { GALAXY_TITLE, galaxyPage, galaxyMissingPage, sharedPhotosPage } from './galaxy-view.mjs';
+import { GALAXY_TITLE, galaxyPage, galaxyMissingPage, sharedPhotosPage, galaxyHomeCard, galaxyProfileStrip } from './galaxy-view.mjs';
 import { SCAN_ALL_PEOPLE, faceAdminData, faceCron, faceRoute, faceSchema, forgetPostFaces, forgetTopicFaces, faceNudge, handleQueue, markRefs, photosOfYou, publishShadow, sweep } from './faces.mjs';
 import { completedProfilesCTE } from './completion.mjs';
 import { iimagesSchema, setYearbookHidden, yearbookEntry, yearbookPhotoKey } from './iimages2006.mjs';
@@ -223,8 +223,15 @@ async function route(req, env, record, setViewer, ctx) {
     const live=publishedTnite(state);
     return {lsd:!!literary,tnite:!!(state?.can_review||(live&&live.listed!==false)),
       tniteHome:!!(state?.can_review||(live&&live.homeBanner!==false)),
-      fundraising:fundraisingListed};
+      fundraising:fundraisingListed,galaxy:galaxyVisible()};
   });
+  // "Who did I hang with?" is shown to everyone when GALAXY=on, to admins only when GALAXY=admin.
+  const galaxyVisible=()=>{const mode=galaxyMode(env);return mode==='on'||(mode==='admin'&&member?.role==='admin');};
+  const mySlice=async()=>{
+    if(!galaxyVisible())return null;
+    try{const snapshot=await loadSnapshot(env);return snapshot?viewerSlice(snapshot,member.id):null;}
+    catch(error){console.error('galaxy slice',error?.message);return null;}
+  };
   // Page chrome (header avatar and unread count) is loaded only when an HTML page is rendered for a
   // signed-in GET. JSON panels, fragments and action endpoints never pay for it.
   const shareFor=async target=>{
@@ -1024,7 +1031,7 @@ async function route(req, env, record, setViewer, ctx) {
   }
   if (path==='/') {
     const [{rows,next},meet,unlock,fresh,features] = await Promise.all([feed(9),meetSummary(),whatsappCompletion(),freshProfiles(),loadFeatureNav()]);
-    return renderPage('Kal • Aaj • Aur Kal',page.home(rows,next,id(),me,meet,unlock,fresh,await faceNudge(env,me),!!await one("SELECT id FROM roster WHERE lower(trim(name))='sachin kumar suman'"),features.tniteHome?teaser():'',features.lsd?literaryTeaser():'',features.fundraising?fundraisingTeaser():''),member,{home:true,active:'/'});
+    return renderPage('Kal • Aaj • Aur Kal',page.home(rows,next,id(),me,meet,unlock,fresh,await faceNudge(env,me),!!await one("SELECT id FROM roster WHERE lower(trim(name))='sachin kumar suman'"),features.tniteHome?teaser():'',features.lsd?literaryTeaser():'',features.fundraising?fundraisingTeaser():'',galaxyHomeCard(await mySlice())),member,{home:true,active:'/'});
   }
   if (tnEnabled && path==='/admin/reunion-performances' && !post) {
     const lead=await leadSection();
@@ -1196,13 +1203,12 @@ async function route(req, env, record, setViewer, ctx) {
       if (field.field==='section' && field.source==='selected_enrichment' && section) continue;
       details[field.field]=field.value;
     }
-    return renderPage(row.name,page.person({...row,literary:literaryProfile(literary),lifeGenerated:!!String(details.life||'').trim()&&selected.filter(item=>item.field==='life').at(-1)?.source==='selected_enrichment',linkedin:imported['LinkedIn URL'],profileLinks:imported['Profile links']},attendanceNames[key===me?row.own_attendance:row.status],details,photos,stories,me,pilot,id(),Object.fromEntries(profilePhotos.map(photo=>[photo.slot,photo])),meet,key===me&&await faceSchema(db),yearbook,admin),member,{home:true,active:'/people'});
+    return renderPage(row.name,page.person({...row,literary:literaryProfile(literary),lifeGenerated:!!String(details.life||'').trim()&&selected.filter(item=>item.field==='life').at(-1)?.source==='selected_enrichment',linkedin:imported['LinkedIn URL'],profileLinks:imported['Profile links']},attendanceNames[key===me?row.own_attendance:row.status],details,photos,stories,me,pilot,id(),Object.fromEntries(profilePhotos.map(photo=>[photo.slot,photo])),meet,key===me&&await faceSchema(db),yearbook,admin,key===me?galaxyProfileStrip(await mySlice()):''),member,{home:true,active:'/people'});
   }
 
   // "Who did I hang with?": your own galaxy only; another member's ranking is never shown.
   if ((path==='/galaxy' || path.startsWith('/galaxy/')) && !post) {
-    const mode=galaxyMode(env);
-    if (mode==='off' || (mode==='admin' && !admin)) return missing();
+    if (!galaxyVisible()) return missing();
     const snapshot=await loadSnapshot(env);
     if (path==='/galaxy') {
       if (!snapshot) return show(GALAXY_TITLE,galaxyMissingPage());
@@ -1216,7 +1222,7 @@ async function route(req, env, record, setViewer, ctx) {
     if (!row) return missing();
     return show('You and '+row.name,sharedPhotosPage(row,await sharedPhotos(db,me,row.id)));
   }
-  if (path==='/photos-of-you' && !post) return await faceSchema(db)?show('Photos of you',page.photosOfYou(await photosOfYou(db,me),Math.max(0,Math.min(300,Number(u.searchParams.get('removed'))||0)))):missing();
+  if (path==='/photos-of-you' && !post) return await faceSchema(db)?show('Photos of you',page.photosOfYou(await photosOfYou(db,me),Math.max(0,Math.min(300,Number(u.searchParams.get('removed'))||0)),galaxyVisible())):missing();
   if (path==='/profile') {
     if (!post) {
       const [roster,fields,photos,checks,currentPortrait]=await Promise.all([

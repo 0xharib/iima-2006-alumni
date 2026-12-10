@@ -344,7 +344,7 @@ export const page={
         button.disabled=false;
       }
     });`,
-  home(rows,next,key,me,meet={available:false},unlock=[],fresh=[],nudge=false,hasMemorial=false,tnite="",literary="",fundraising=""){
+  home(rows,next,key,me,meet={available:false},unlock=[],fresh=[],nudge=false,hasMemorial=false,tnite="",literary="",fundraising="",galaxy=""){
     return `<div class="alumni-home"><section class="campus-hero"><div>
       <p class="class-label">IIM Ahmedabad · Class of 2006</p><h1 class="reunion-title" aria-label="${reunionTitle}">${titleCreative()}</h1>
       <p class="hero-lede">Twenty years since LKP. Find your batchmates, trade the old stories, and see you in Jaipur.</p>
@@ -354,6 +354,7 @@ export const page={
       ${fundraising}
       ${literary}
       ${nudge?`<p class="face-nudge"><a href="/people/${me}">Add a profile picture to be found in batch photos</a></p>`:''}
+      ${galaxy}
       <section class="home-classmates home-fresh" aria-labelledby="fresh-profiles-title"><div class="section-head"><h2 id="fresh-profiles-title">Freshly completed profiles</h2>${link('/people','See all')}</div>
         ${fresh.length?`<div class="fresh-browse"><span>Latest first · ${fresh.length} profiles</span><div><button type="button" data-fresh-step="-1" aria-label="Previous completed profiles" disabled>←</button><button type="button" data-fresh-step="1" aria-label="Next completed profiles">→</button></div></div><div class="people-grid" role="region" aria-label="Freshly completed profiles, newest first. Swipe or use the arrows to browse" data-fresh-strip tabindex="0">${fresh.map(row=>`<a class="person-tile" href="/people/${row.id}">${portrait(row,true,256)}<div>${classmate(row,row.city?[row.city]:[])}${row.completed_at||row.completion_basis==='observed'?`<small class="completed-label">${row.completed_at?completionLabel(row.completed_at):'Recently completed'}</small>`:''}</div></a>`).join('')}</div>`:'<p class="fresh-empty">Completed profiles will appear here. Be one of the first to share your story.</p>'}
       </section>
@@ -484,7 +485,7 @@ export const page={
         return reunion?`<div class="reunion-catchup-card" style="min-width:0">${content}${row.catchup==='incoming'?meetForm('accept',row.id,next,'Confirm catch up','reunion-confirm-catchup',row.catchup_request):row.catchup==='outgoing'?'<small style="display:block;padding:.3rem .5rem">Awaiting their confirmation</small>':''}</div>`:content;
       }).join('')}`;
   },
-  person(row,status,details,photos,stories,me,pilot,composeKey,profilePhotos={},meet={available:false},faces=false,yearbook=null,isAdmin=false){
+  person(row,status,details,photos,stories,me,pilot,composeKey,profilePhotos={},meet={available:false},faces=false,yearbook=null,isAdmin=false,galaxy=''){
     const own = me === row.id;
     stories=profileMemoryRows(stories,row.id);
     const received = stories.filter(post=>post.author!==row.id);
@@ -576,6 +577,7 @@ export const page={
             }).join('')}</div></section>`:''}
           ${iimagesSection(row,yearbook,own,isAdmin)}
           ${own&&faces?`<p class="profile-section face-photos-link"><a href="/photos-of-you">Photos of you</a></p>`:''}
+          ${own?galaxy:''}
 
           ${entryKeys.length?`<section class="profile-section"><dl class="profile-entry">${entryKeys.map(entry).join('')}</dl></section>`:''}
           ${profileLinks.length?`<section class="profile-section"><h2>Selected links</h2><ul>${profileLinks.join('')}</ul></section>`:''}
@@ -679,9 +681,10 @@ export const page={
           const where=n.source==='tagged'?` <a href="${mediaSrc(n.object_key,480)}">view</a>`:'';
           return `<tr><td>${link('/people/'+n.member,n.name)}</td><td>${e(what)}${where}</td><td>${Number(n.agreement).toFixed(2)}</td></tr>`;}).join('')}</tbody></table>`:''}`;
   },
-  photosOfYou(list,removed=0){
-    if(!list.length)return (removed>0?`<p role="status">Removed ${removed} ${removed===1?'tag':'tags'} from your gallery.</p>`:'')+'<p class="sub">No photos of you yet. When batchmates share photos you’re in, they’ll appear here.</p>';
-    return `<section class="personal-gallery" data-personal-gallery><div class="personal-gallery-intro"><div><p class="personal-gallery-count">${list.length} ${list.length===1?'photo':'photos'} of you</p><p>Tap a photo to browse your memories in full size.</p></div></div>
+  photosOfYou(list,removed=0,galaxy=false){
+    const galaxyLink=galaxy?'<p class="galaxy-link"><a href="/galaxy">Who were you always photographed with?</a></p>':'';
+    if(!list.length)return galaxyLink+(removed>0?`<p role="status">Removed ${removed} ${removed===1?'tag':'tags'} from your gallery.</p>`:'')+'<p class="sub">No photos of you yet. When batchmates share photos you’re in, they’ll appear here.</p>';
+    return `${galaxyLink}<section class="personal-gallery" data-personal-gallery><div class="personal-gallery-intro"><div><p class="personal-gallery-count">${list.length} ${list.length===1?'photo':'photos'} of you</p><p>Tap a photo to browse your memories in full size.</p></div></div>
       ${removed>0?`<p class="personal-gallery-feedback" role="status">Removed ${removed} ${removed===1?'tag':'tags'} from your gallery.</p>`:''}
       <form action="/faces/gallery-remove" method="post" data-gallery-form><div class="personal-gallery-toolbar"><p>Notice images in which you are not there? Select them and remove them.</p><div class="gallery-actions"><button type="button" data-gallery-group aria-pressed="false">By album</button><button type="button" data-gallery-select>Select photos</button><button type="button" data-gallery-cancel hidden>Cancel</button><button type="submit" data-gallery-remove hidden disabled>Remove selected</button></div><span class="gallery-selection-status" aria-live="polite"></span></div>
       <div class="personal-gallery-grid">${list.map((p,i)=>`<figure class="personal-gallery-photo" data-source-post="${e(p.post)}"><a data-album-photo data-album-label="${e(p.album_title||'')}" data-uploader="${e(p.uploader_name||'A batchmate')}" data-memory-href="/posts/${e(p.post)}" href="/media/${e(p.media)}"><img src="${mediaSrc(p.media,768)}" srcset="${mediaSrc(p.media,480)} 480w, ${mediaSrc(p.media,768)} 768w, ${mediaSrc(p.media,1200)} 1200w" sizes="(max-width:600px) 48vw, (max-width:1000px) 48vw, 33vw" alt="Photo ${i+1} of you" loading="lazy" decoding="async"></a><figcaption class="gallery-source"><strong>${e(p.album_title?'From: '+p.album_title:'From a batch memory')}</strong><div class="gallery-source-meta"><span>Uploaded by ${e(p.uploader_name||'A batchmate')}</span><a href="/posts/${e(p.post)}">${p.album_title?'View album':'View memory'} ↗</a></div></figcaption><label class="gallery-selection" hidden><input type="checkbox" name="media" value="${e(p.media)}" aria-label="Select photo ${i+1}"><span aria-hidden="true">✓</span></label></figure>`).join('')}</div></form>

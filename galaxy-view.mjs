@@ -59,24 +59,24 @@ export function galaxyPage({slice, batch, uploaded = false, now = Date.now(), ca
   const groups = new Map((batch.groups || []).map(g => [g.id, g.name]));
   const others = slice.people.filter(p => p.id !== slice.me);
   const never = slice.neverCount > 0
-    ? `<p class="galaxy-never">${slice.neverCount} batchmate${slice.neverCount === 1 ? '' : 's'} you've never shared a frame with</p>` : '';
+    ? `<p class="galaxy-never">${slice.neverCount} batchmate${slice.neverCount === 1 ? '' : 's'} you've never been caught in a frame with. Yet.</p>` : '';
   return `<section class="galaxy" data-galaxy>
   <header class="galaxy-head">
-    <p class="sub">Your galaxy, drawn from every batch photo you're tagged in. Big group photos count for less than a photo of just a few of you.</p>
+    <p class="sub">Twenty years of photos, and the same faces keep turning up next to yours.</p>
     <p class="galaxy-updated">${updated(slice.computedAt, now)}</p></header>
-  ${uploaded ? `<p class="galaxy-banner" role="status">Thanks. We look for faces every 15 minutes, so your galaxy will update by about ${nextUpdateLabel(now)}.</p>` : ''}
+  ${uploaded ? `<p class="galaxy-banner" role="status">Got them. Give us till about ${nextUpdateLabel(now)} to spot everyone in there.</p>` : ''}
   ${slice.thin ? `<p class="galaxy-thin">The photos haven't caught up with you yet.</p>` : ''}
   <figure class="galaxy-stage"></figure>
   <div class="galaxy-actions"><button type="button" class="galaxy-zoom" data-galaxy-zoom hidden>Zoom out to the whole batch</button>${UPLOAD}</div>
   ${never}
-  ${others.length ? `<h2 class="galaxy-list-title">Your crowd, closest first</h2><ol class="galaxy-list">${others.map(p => row(p, groups, {catchupAvailable, picked})).join('')}</ol>` : ''}
+  ${others.length ? `<h2 class="galaxy-list-title">The usual suspects</h2><ol class="galaxy-list">${others.map(p => row(p, groups, {catchupAvailable, picked})).join('')}</ol>` : ''}
   <script type="application/json" id="galaxy-data">${embedJSON({slice, batch})}</script>
   <script src="/galaxy.js" defer></script>
 </section>`;
 }
 
 export const galaxyMissingPage = () => `<section class="galaxy">
-  <p class="galaxy-thin">Your galaxy is being drawn. Check back in 15 minutes.</p><div class="galaxy-actions">${UPLOAD}</div></section>`;
+  <p class="galaxy-thin">Still joining the dots. Check back in a bit.</p><div class="galaxy-actions">${UPLOAD}</div></section>`;
 
 export function sharedPhotosPage(other, photos) {
   const name = e(other.name);
@@ -86,4 +86,24 @@ export function sharedPhotosPage(other, photos) {
   <div class="galaxy-shared-grid">${photos.map((p, i) => `<a href="/media/${e(p.media)}" data-memory-href="/posts/${e(p.post)}"><img src="/media/${e(p.media)}?w=480" alt="Photo ${i + 1} of you and ${name}${p.album_title ? ', ' + e(p.album_title) : ''}" loading="lazy" decoding="async"></a>`).join('')}</div>`
   : `<p class="galaxy-thin">No photos of you together yet.</p>`}
   <p><a class="galaxy-more" href="/compose?next=%2Fgalaxy%23m${other.id}">Have photos with ${e(firstName(other.name))}? Upload them</a></p></section>`;
+}
+
+// Home: "Your inner circle: Arun, Neha and Vikram." with their faces. Nothing for a thin galaxy.
+export function galaxyHomeCard(slice) {
+  if (!slice || slice.thin) return '';
+  const top = slice.people.filter(p => p.id !== slice.me).slice(0, 3);
+  const names = top.map(p => e(firstName(p.name)));
+  const list = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0];
+  return `<section class="galaxy-home" aria-label="${GALAXY_TITLE}"><div class="galaxy-home-faces">${top.map(p => face(p)).join('')}</div>
+    <div><p class="class-label">${GALAXY_TITLE}</p><p class="galaxy-home-line">Your inner circle: ${list}.</p>
+    <a class="cta" href="/galaxy">See your galaxy</a></div></section>`;
+}
+
+// Your own profile: the five you hung out with most, each linking to their row in your galaxy.
+export function galaxyProfileStrip(slice) {
+  if (!slice || slice.thin) return '';
+  const top = slice.people.filter(p => p.id !== slice.me).slice(0, 5);
+  return `<section class="profile-section galaxy-strip"><h2>Hung out most with</h2><ul>${top.map(p =>
+    `<li><a href="/galaxy#m${p.id}">${face(p)}<span>${e(firstName(p.name))}</span><small>${shareLabel(p.share)}</small></a></li>`).join('')}</ul>
+    <p><a href="/galaxy">See your galaxy</a></p></section>`;
 }
