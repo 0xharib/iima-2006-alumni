@@ -40,10 +40,9 @@ const face = (person, width = 96) => person.portrait
 const memorialMark = `<a class="galaxy-memorial" href="/remembering-sachin">In memoriam</a>`;
 
 // Whose crowd a row belongs to: "your" in your own galaxy, "Arun's" in his.
-function row(person, groups, {viewer, center, own, centerName, catchupAvailable, picked}) {
+function row(person, {viewer, center, own, centerName, catchupAvailable, picked}) {
   const you = person.id === viewer, first = firstName(person.name), whose = own ? 'your' : e(firstName(centerName)) + "'s";
   const home = own ? '/galaxy' : '/galaxy/' + center;
-  const group = groups.get(person.group);
   const catchup = you || person.memorial || !catchupAvailable ? ''
     : picked.has(person.id) ? `<p class="meet-status">On your catch-up list</p>`
     : `<form method="post" action="/meet" class="meet-form galaxy-meet">${hidden('action', 'add')}${hidden('target', person.id)}${hidden('next', home + '#m' + person.id)}<button type="submit">Catch up at the reunion</button></form>`;
@@ -54,7 +53,6 @@ function row(person, groups, {viewer, center, own, centerName, catchupAvailable,
   return `<li id="m${person.id}" class="galaxy-person ring-${person.ring}${you ? ' is-you' : ''}">${face(person)}<div class="galaxy-person-text">
     <p class="galaxy-name">${you ? 'You' : `<a href="/people/${person.id}">${e(person.name)}</a>`}${person.memorial ? ' ' + memorialMark : ''}</p>
     <p class="galaxy-share">${shareLabel(person.share)} of ${whose} crowd · ${photosLabel(person.photos)}</p>
-    ${group ? `<p class="galaxy-group">${e(group)}</p>` : ''}
     <p class="galaxy-open-row">${you ? `<a class="galaxy-open" href="/galaxy">Back to your galaxy</a>` : `<a class="galaxy-open" href="/galaxy/${person.id}" data-galaxy-open="${person.id}">Who did ${e(first)} hang with?</a>`}</p>
     <details class="galaxy-photos" data-shared="${photos}"><summary>${photosLabel2}</summary><p><a href="${photos}">See the photos</a></p></details>
     ${catchup}${low}</div></li>`;
@@ -63,7 +61,6 @@ function row(person, groups, {viewer, center, own, centerName, catchupAvailable,
 // slice: viewerSlice(); batch: batchSlice(); viewer: the signed-in member; centerName: whose galaxy this is.
 export function galaxyPage({slice, batch, viewer, centerName = '', uploaded = false, now = Date.now(), catchupAvailable = false, picked = new Set()}) {
   const own = slice.center === viewer, first = e(firstName(centerName));
-  const groups = new Map((batch.groups || []).map(g => [g.id, g.name]));
   const others = slice.people.filter(p => p.id !== slice.center);
   const never = slice.neverCount > 0
     ? `<p class="galaxy-never">${slice.neverCount} batchmate${slice.neverCount === 1 ? '' : 's'} ${own ? "you've" : first + ' has'} never been caught in a frame with. Yet.</p>` : '';
@@ -79,7 +76,7 @@ export function galaxyPage({slice, batch, viewer, centerName = '', uploaded = fa
   <figure class="galaxy-stage"></figure>
   <div class="galaxy-actions"><button type="button" class="galaxy-zoom" data-galaxy-zoom hidden>Zoom out to the whole batch</button>${UPLOAD}</div>
   ${never}
-  ${others.length ? `<h2 class="galaxy-list-title">The usual suspects</h2><ol class="galaxy-list">${others.map(p => row(p, groups, ctx)).join('')}</ol>` : ''}
+  ${others.length ? `<h2 class="galaxy-list-title">The usual suspects</h2><ol class="galaxy-list">${others.map(p => row(p, ctx)).join('')}</ol>` : ''}
   <script type="application/json" id="galaxy-data">${embedJSON({slice, batch, viewer})}</script>
   <script src="/galaxy.js" defer></script>
 </section>`;

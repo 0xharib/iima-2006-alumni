@@ -458,7 +458,7 @@ export function viewerSlice(snapshot, center) {
     const items = sectors.get(key), width = room * items.length / Math.max(1, list.length);
     items.forEach((item, k) => placed.set(item.person.id, angle + width * (k + 0.5) / items.length));
     const g = (snapshot.groups || []).find(x => x.id === key);
-    if (g && items.length >= 3) groups.push({id: g.id, name: g.name, angle: Math.round((angle + width / 2) * 1e4) / 1e4, count: items.length});
+    if (g && items.length >= 3) groups.push({id: g.id, angle: Math.round((angle + width / 2) * 1e4) / 1e4, count: items.length});
     angle += width + gap;
   }
 
@@ -507,14 +507,14 @@ export function viewerSlice(snapshot, center) {
   };
 }
 
-// The whole batch, for the zoom-out: positions and group names, no scores. `mine` marks the centre's top 40.
+// The whole batch, for the zoom-out: positions only, no scores and no group names. `mine` marks the centre's top 40.
 export function batchSlice(snapshot, center) {
   const idx = snapshot.people.findIndex(p => p.id === center);
   const mine = new Set(idx < 0 ? [] : sharesFor(ranked(snapshot), idx, snapshot.temperature)
     .slice(0, RINGS[2].upTo).map(s => snapshot.people[s.j].id));
   return {
     layout: snapshot.layout,
-    groups: (snapshot.groups || []).map(g => ({id: g.id, name: g.name, members: g.members})),
+    groups: (snapshot.groups || []).map(g => ({id: g.id, members: g.members})),   // names stay internal (Hari: labels felt wrong)
     people: snapshot.people.map(p => ({id: p.id, name: p.name, memorial: p.memorial, mine: mine.has(p.id)})),
   };
 }

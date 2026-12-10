@@ -225,6 +225,8 @@ Portraits use the existing 96 and 256 widths.
   Catch-up buttons always concern you and never appear on your own row. "Hung out most with" stays on your own
   profile only.
 - **Copy (Hari, 22:31):** human, no explanation of the scoring.
+- **No labels (Hari, 23:09–23:10):** gang names are not shown anywhere (they felt wrong), and the rings have no
+  legend. Groups are still computed and still cluster people into arms; they are just never named on screen.
 - **Scoring is a softmax, and need not be symmetric** (see The score).
 - **Sachin is included, with a memorial mark.** He is a normal star in others' galaxies and in the zoom-out, with a
   small memorial mark. His panel links to `/remembering-sachin` and has no catch-up button. His homage page is

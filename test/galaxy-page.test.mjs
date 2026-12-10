@@ -227,3 +227,15 @@ test('stars in the same ring never overlap, even when one group fills the galaxy
         `ring ${ring}: ${stars[a].id} and ${stars[b].id} overlap`);
   }
 });
+
+test('no gang names are shown anywhere: list, drawing data or zoom-out', async () => {
+  const w = await world();
+  const snap = await loadSnapshot(w.env);
+  assert.ok(snap.groups.length > 0, 'the fixture has groups');
+  const html = await body(await w.page());
+  for (const g of snap.groups) assert.ok(!html.includes(g.name), 'shows ' + g.name);
+  assert.doesNotMatch(html, /class="galaxy-group"/);
+  const d = data(html);
+  assert.ok(d.slice.groups.every(g => !('name' in g)));
+  assert.ok(d.batch.groups.every(g => !('name' in g)));
+});

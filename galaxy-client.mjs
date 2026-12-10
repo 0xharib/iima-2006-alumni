@@ -50,24 +50,15 @@ export const galaxyScript = String.raw`(function(){
     if(history.replaceState&&!(history.state&&history.state.galaxy))history.replaceState({galaxy:S.center},'',location.href);
 
     var svg=el('svg',{viewBox:'0 0 1000 1000','class':'galaxy-svg',role:'group','aria-label':'Galaxy: batchmates placed by how often they are in photos together'});
-    var guides=el('g',{'class':'galaxy-guides'},svg), legend=el('g',{'class':'galaxy-legend'},svg);
-    var arms=el('g',{'class':'galaxy-arms'},svg), lines=el('g',{'class':'galaxy-lines'},svg);
+    var guides=el('g',{'class':'galaxy-guides'},svg);
+    var lines=el('g',{'class':'galaxy-lines'},svg);
     var batch=el('g',{'class':'galaxy-batch'},svg), stars=el('g',{'class':'galaxy-stars'},svg);
 
-    // Rings, with their names in the top-left corner (stars never reach the corners).
-    [[0.165,'Inner circle','closest 5'],[0.27,S.center===VIEWER?'Your gang':'Their gang','next 10'],[0.375,'Familiar faces','next 25']].forEach(function(r,k){
-      el('circle',{cx:500,cy:500,r:r[0]*W,'class':'galaxy-ring'},guides);
-      var y=44+k*30;
-      el('circle',{cx:34,cy:y-7,r:5+k*3,'class':'galaxy-ring'},legend);
-      var t=el('text',{x:58,y:y},legend); txt(el('tspan',{'class':'galaxy-legend-name'},t),r[1]); txt(el('tspan',{dx:8},t),r[2]);
-    });
+    // Rings (unlabelled): inner circle, gang, familiar faces.
+    [0.165,0.27,0.375].forEach(function(r){el('circle',{cx:500,cy:500,r:r*W,'class':'galaxy-ring'},guides);});
 
     var byId={}; S.people.forEach(function(p){byId[p.id]=p;});
     S.lines.forEach(function(l){var a=byId[l[0]],b=byId[l[1]];if(a&&b)el('line',{x1:a.x*W,y1:a.y*W,x2:b.x*W,y2:b.y*W,'class':'galaxy-line'},lines);});
-    S.groups.forEach(function(g){
-      var r=0.445*W, x=Math.max(90,Math.min(910,500+r*Math.cos(g.angle))), y=Math.max(30,Math.min(985,500+r*Math.sin(g.angle)+6));
-      txt(el('text',{x:x,y:y,'class':'galaxy-arm','text-anchor':'middle'},arms),g.name);
-    });
 
     var maxShare=0; S.people.forEach(function(p){if(p.share>maxShare)maxShare=p.share;});
     var starOf={};
@@ -117,10 +108,6 @@ export const galaxyScript = String.raw`(function(){
         var c=el('circle',{cx:pos[0]*W,cy:pos[1]*W,r:p.id===S.center?14:p.mine?9:6,
           'class':'galaxy-bdot'+(p.mine?' mine':'')+(p.id===S.center?' self':'')+(p.id===VIEWER?' is-you':'')},holder);
         txt(el('title',{},c),name);
-      });
-      B.groups.forEach(function(g){
-        var n=0,sx=0,sy=0; g.members.forEach(function(id){var pos=B.layout[id];if(pos){n++;sx+=pos[0];sy+=pos[1];}});
-        if(n)txt(el('text',{x:Math.max(90,Math.min(910,sx/n*W)),y:sy/n*W-16,'class':'galaxy-bgroup'},batch),g.name);
       });
     }
     function setWide(on){
@@ -178,12 +165,10 @@ export const galaxyCSS = `
 .galaxy-svg{width:100%;height:100%;display:block;font-family:var(--sans);user-select:none;-webkit-user-select:none}
 .galaxy-svg.is-batch{touch-action:none;cursor:grab}
 .galaxy-ring{fill:none;stroke:#c08a3e;stroke-opacity:.45;stroke-width:1.5;stroke-dasharray:4 8}
-.galaxy-legend text{fill:#bdb2a3;font-size:19px}.galaxy-legend .galaxy-legend-name{fill:#f1e4d1;font-weight:600}
 .galaxy-line{stroke:#c08a3e;stroke-opacity:.5;stroke-width:2}
-.galaxy-arm{fill:#e0a95a;font-size:19px;font-weight:600;letter-spacing:.08em;text-transform:uppercase}
 .galaxy-star{transition:transform .7s cubic-bezier(.2,.7,.2,1),opacity .4s;cursor:pointer;outline:none}
 .galaxy-star.is-you .galaxy-halo,.galaxy-bdot.is-you{stroke:#b4583f;stroke-width:6;stroke-opacity:1}
-.is-leaving .galaxy-star:not(.is-chosen),.is-leaving :is(.galaxy-guides,.galaxy-legend,.galaxy-arms,.galaxy-lines){opacity:0;transition:opacity .35s}
+.is-leaving .galaxy-star:not(.is-chosen),.is-leaving :is(.galaxy-guides,.galaxy-lines){opacity:0;transition:opacity .35s}
 .is-leaving .galaxy-star.is-chosen{transition:transform .48s cubic-bezier(.4,0,.2,1)}
 .galaxy-back{margin:0 0 .4rem}.galaxy-open{font-size:.88rem;font-weight:600}.galaxy-person.is-you{background:var(--brick-wash)}
 .galaxy-hit{fill:transparent}
@@ -194,13 +179,12 @@ export const galaxyCSS = `
 .galaxy-star:hover .galaxy-halo,.galaxy-star:focus-visible .galaxy-halo{stroke:#f6d28f;stroke-width:7}
 .galaxy-dot{fill:#fffcf6;fill-opacity:.4}.galaxy-far:hover .galaxy-dot,.galaxy-far:focus-visible .galaxy-dot{fill-opacity:1}
 .galaxy-memorial-ring{fill:none;stroke:#e0a95a;stroke-width:2.5;stroke-dasharray:3 5}
-.galaxy-guides,.galaxy-legend,.galaxy-arms,.galaxy-lines{transition:opacity .4s}
+.galaxy-guides,.galaxy-lines{transition:opacity .4s}
 .galaxy-batch{opacity:0;transition:opacity .6s;pointer-events:none}
 .is-batch .galaxy-batch{opacity:1;pointer-events:auto}
-.is-batch :is(.galaxy-guides,.galaxy-legend,.galaxy-arms,.galaxy-lines),.is-batch .galaxy-far{opacity:0;pointer-events:none}
+.is-batch :is(.galaxy-guides,.galaxy-lines),.is-batch .galaxy-far{opacity:0;pointer-events:none}
 .galaxy-bdot{fill:#fffcf6;fill-opacity:.35}.galaxy-bdot.mine{fill:#e0a95a;fill-opacity:.95;cursor:pointer}.galaxy-bdot.self{fill:#b4583f;fill-opacity:1}
 .galaxy-bdot-link{cursor:pointer;outline:none}.galaxy-bdot-link:focus-visible .galaxy-bdot{stroke:#f6d28f;stroke-width:4}
-.galaxy-bgroup{fill:#f1e4d1;font-size:17px;text-anchor:middle;opacity:.85}
 .galaxy-actions{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;justify-content:center;margin:.6rem 0 1rem}
 .galaxy-actions .galaxy-upload{background:var(--brick);color:var(--on-brick);white-space:normal}
 .galaxy-zoom{background:var(--paper);color:var(--ink);border:1px solid var(--line)}
@@ -211,7 +195,6 @@ export const galaxyCSS = `
 .galaxy-person.ring-0{border-color:var(--brick-fired);box-shadow:inset 3px 0 0 var(--brick-fired)}
 .galaxy-face{width:3.2rem;height:3.2rem;border-radius:50%;object-fit:cover;flex:none;display:grid;place-items:center;background:var(--tint);font-weight:600}
 .galaxy-person-text{min-width:0}.galaxy-person p{margin:.1rem 0}.galaxy-name{font-weight:600}.galaxy-share{font-size:.92rem}
-.galaxy-group{font-size:.78rem;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
 .galaxy-memorial{font-size:.75rem;font-weight:500;margin-left:.3rem}
 .galaxy-photos summary{cursor:pointer;color:var(--brick);font-size:.9rem}
 .galaxy-shared-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(6.5rem,1fr));gap:.4rem;margin:.5rem 0}
@@ -227,5 +210,5 @@ export const galaxyCSS = `
 .galaxy-strip li a{display:flex;flex-direction:column;align-items:center;gap:.2rem;text-decoration:none;font-size:.85rem;color:var(--ink)}
 .galaxy-strip small{color:var(--muted)}.galaxy-link{margin:0 0 1rem;font-weight:600}
 @media(max-width:480px){.galaxy-home{align-items:flex-start}.galaxy-home-faces .galaxy-face{width:2.8rem;height:2.8rem}}
-@media(prefers-reduced-motion:reduce){.galaxy-star,.galaxy-batch,.galaxy-guides,.galaxy-legend,.galaxy-arms,.galaxy-lines{transition:none}.galaxy-flash{animation:none}}
+@media(prefers-reduced-motion:reduce){.galaxy-star,.galaxy-batch,.galaxy-guides,.galaxy-lines{transition:none}.galaxy-flash{animation:none}}
 `;

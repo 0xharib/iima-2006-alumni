@@ -18,9 +18,9 @@ test('script reads only #galaxy-data and uses no eval, innerHTML or inline handl
   assert.doesNotMatch(galaxyScript, /\beval\(|new Function|innerHTML\s*=|outerHTML\s*=|insertAdjacentHTML|setAttribute\('on/);
 });
 
-test('script respects reduced motion and draws the three ring labels', () => {
+test('script respects reduced motion and draws no ring legend', () => {
   assert.match(galaxyScript, /prefers-reduced-motion/);
-  for (const name of ['Inner circle', 'Your gang', 'Familiar faces']) assert.ok(galaxyScript.includes(name), name);
+  for (const name of ['Inner circle', 'Your gang', 'Their gang', 'Familiar faces', 'galaxy-legend']) assert.ok(!galaxyScript.includes(name), name);
 });
 
 test('siteCSS contains the galaxy styles', () => {
@@ -53,4 +53,8 @@ test('a hop that lands after Back was pressed is dropped, not pushed onto histor
   const landing = galaxyScript.slice(galaxyScript.indexOf("Promise.all([fetch(url"));
   assert.ok(landing.indexOf('if(pending!==null){busy=false;afterHop();return;}') >= 0);
   assert.ok(landing.indexOf('if(pending!==null){busy=false;afterHop();return;}') < landing.indexOf('history.pushState'));
+});
+
+test('the drawing labels no gangs', () => {
+  assert.doesNotMatch(galaxyScript, /galaxy-arm|galaxy-bgroup|g\.name/);
 });
