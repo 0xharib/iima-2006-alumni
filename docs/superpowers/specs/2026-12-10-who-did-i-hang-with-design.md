@@ -245,6 +245,12 @@ Portraits use the existing 96 and 256 widths.
   Lines run from the person at the centre to everyone in their galaxy (thicker for a bigger share); hovering a line
   lights it and says "N photos of A and B · click to see them"; a click pins that pair's card with their photos. The
   card has no "Open their galaxy" button: its top (face, name, "See who they hung with ›") is the way in.
+- **The batch view is the "Dhoom Nebula"** (Hari, 11 Dec, 00:31–00:35), not "Whole batch", and it is no longer a spiral: a network of
+  bubbles and lines. Positions come from a force layout of each person's five strongest ties, so friend circles form
+  islands and the people who bridge them sit between. Lines are each person's three strongest ties, thicker when
+  stronger. Bubbles grow with how connected someone is. Hovering someone lights their ties, fades everyone else and
+  names their closest three. A click opens their galaxy. Far-off circles are eased in towards the edge, not flattened,
+  and bubbles are nudged apart so none stack (layout version 3: the live map rebuilds once).
 - **Scoring is a softmax, and need not be symmetric** (see The score).
 - **Sachin is included, with a memorial mark.** He is a normal star in others' galaxies and in the zoom-out, with a
   small memorial mark. His panel links to `/remembering-sachin` and has no catch-up button. His homage page is
@@ -261,13 +267,6 @@ Portraits use the existing 96 and 256 widths.
 - Lines between two people in your rings, and the clusters in the zoom-out, still hint at how close other people
   are to each other. This is kept because the groups are what make the picture worth looking at. It reveals no
   one's ranking or score.
-
-- **The batch view is the "Dhoom Nebula"** (11 Dec), not "Whole batch", and it is no longer a spiral: a network of
-  bubbles and lines. Positions come from a force layout of each person's five strongest ties, so friend circles form
-  islands and the people who bridge them sit between. Lines are each person's three strongest ties, thicker when
-  stronger. Bubbles grow with how connected someone is. Hovering someone lights their ties, fades everyone else and
-  names their closest three. A click opens their galaxy. Far-off circles are eased in towards the edge, not flattened,
-  and bubbles are nudged apart so none stack (layout version 3: the live map rebuilds once).
 
 ## Left to the builder
 
