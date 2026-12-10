@@ -53,9 +53,15 @@ test('the map moves like a map: drag, wheel, pinch, double-tap, zoom buttons, se
   for (const s of ["addEventListener('wheel'", "pinch", "addEventListener('dblclick'", "aria-label','Zoom in'", "Find a batchmate"]) assert.ok(galaxyScript.includes(s), s);
 });
 
-test('tapping selects; the card adds to the catch-up list without leaving the page', () => {
+test('the card adds to the catch-up list without leaving the page', () => {
   assert.match(galaxyScript, /fetch\('\/meet',\{method:'POST'/);
-  assert.match(galaxyScript, /Open their galaxy/);
+});
+
+test('the card itself opens their galaxy: its top is a button, with no separate "Open their galaxy"', () => {
+  assert.doesNotMatch(galaxyScript, /Open their galaxy'/);
+  assert.match(galaxyScript, /who=h\('button','gx-who'\)/);
+  assert.match(galaxyScript, /See who they hung with/);
+  assert.match(galaxyScript, /who\.onclick=function\(\)\{if\(selected!==null&&selected!==centre\)openGalaxy\(selected\);\};/);
 });
 
 test('only the latest navigation is drawn, so Back mid-load wins', () => {
@@ -85,4 +91,47 @@ test('the breadcrumb is always You and the galaxy on screen, never a chain', () 
 test('your galaxy is drawn as rings (5, 10, 25), not spiral arms', () => {
   assert.match(galaxyScript, /function drawRings\(/);
   assert.match(galaxyScript, /D\.galaxy/);
+});
+
+test('a click opens that person\'s galaxy straight away and brings up your photos together', () => {
+  assert.match(galaxyScript, /ev\.preventDefault\(\);ev\.stopPropagation\(\);if\(moved\)return;openGalaxy\(p\.id,true,true\);/);
+  assert.match(galaxyScript, /if\(withCard&&id!==VIEWER\)showCard\(id\);/);
+});
+
+test('hovering with a mouse (or focusing with a keyboard) shows the card; touch does not hover', () => {
+  assert.match(galaxyScript, /a\.addEventListener\('pointerenter',function\(ev\)\{if\(ev\.pointerType!=='mouse'\|\|!hoverReady\|\|pinned\)return;/);
+  assert.match(galaxyScript, /addEventListener\('focus',function\(\)\{showCard\(p\.id\);\}\)/);
+  assert.doesNotMatch(galaxyScript, /addEventListener\('dblclick',function\(ev\)\{ev\.preventDefault\(\);ev\.stopPropagation\(\);openGalaxy/);
+});
+
+test('lines run from the person at the centre to everyone in their galaxy, and bring up their photos together', () => {
+  assert.match(galaxyScript, /function drawSpokes\(sp\)/);
+  assert.match(galaxyScript, /'class':'gx-spoke ring-'/);
+  assert.doesNotMatch(galaxyScript, /hit\.addEventListener\('pointerenter'/, 'lines bring up photos only on click');
+  assert.match(galaxyScript, /hit\.addEventListener\('click',function\(ev\)\{ev\.stopPropagation\(\);if\(moved\)return;[^}]*showCard\(hinted!==null\?hinted:s\.id,true\);\}\)/);
+});
+
+test('stars gliding under a still mouse do not steal the card: hover waits for real mouse movement', () => {
+  assert.match(galaxyScript, /hoverReady=false/);
+  assert.match(galaxyScript, /if\(ev\.pointerType!=='mouse'\|\|!hoverReady\|\|pinned\)return;/);
+});
+
+test('hovering a line hints at the click: a small label says how many photos and to click', () => {
+  assert.match(galaxyScript, /click to see them/);
+  assert.match(galaxyScript, /hit\.addEventListener\('mousemove'/);
+});
+
+test('a line click opens whoever its hover hint named, and lines only respond away from the crowded centre', () => {
+  assert.match(galaxyScript, /showCard\(hinted!==null\?hinted:s\.id,true\)/);
+  assert.match(galaxyScript, /var f=Math\.min\(\.85,160\/Math\.max\(1,Math\.hypot\(s\.x,s\.y\)\)\)/);
+});
+
+test('a pinned card ignores passing hovers, and only the latest card fills the photo strip', () => {
+  assert.match(galaxyScript, /if\(ev\.pointerType!=='mouse'\|\|!hoverReady\|\|pinned\)return;/);
+  assert.match(galaxyScript, /var mineCard=\+\+cardTicket/);
+  assert.match(galaxyScript, /if\(mineCard!==cardTicket\|\|!html\)return;/);
+});
+
+test('"See all" is a plain link, not a photo box', () => {
+  assert.match(galaxyCSS, /\.gx-strip a\.gx-more\{[^}]*aspect-ratio:auto/);
 });

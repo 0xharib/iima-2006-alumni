@@ -240,6 +240,11 @@ Portraits use the existing 96 and 256 widths.
   next 25, then everyone else (`galaxySlice` scales the ring layout into map coordinates), with all of the map's
   interactivity kept. The whole batch stays a spiral. The breadcrumb is always "You › the galaxy on screen", never a
   chain of hops.
+- **Click opens, hover previews, lines show pairs (Hari, 00:07–00:13).** A click or tap on anyone opens their galaxy
+  at once and brings up a card with your photos together. Hovering (mouse) or keyboard focus shows a preview card.
+  Lines run from the person at the centre to everyone in their galaxy (thicker for a bigger share); hovering a line
+  lights it and says "N photos of A and B · click to see them"; a click pins that pair's card with their photos. The
+  card has no "Open their galaxy" button: its top (face, name, "See who they hung with ›") is the way in.
 - **Scoring is a softmax, and need not be symmetric** (see The score).
 - **Sachin is included, with a memorial mark.** He is a normal star in others' galaxies and in the zoom-out, with a
   small memorial mark. His panel links to `/remembering-sachin` and has no catch-up button. His homage page is

@@ -28,10 +28,11 @@ export const galaxyScript = String.raw`(function(){
   var defs=el('defs',{},svg);
   var g1=el('radialGradient',{id:'galaxy-core'},defs);el('stop',{offset:'0','stop-color':'#ffe6b8','stop-opacity':'.55'},g1);el('stop',{offset:'.35','stop-color':'#e0a95a','stop-opacity':'.18'},g1);el('stop',{offset:'1','stop-color':'#e0a95a','stop-opacity':'0'},g1);
   var g2=el('radialGradient',{id:'galaxy-glow'},defs);el('stop',{offset:'0','stop-color':'#fff3dc','stop-opacity':'.9'},g2);el('stop',{offset:'1','stop-color':'#fff3dc','stop-opacity':'0'},g2);
-  var world=el('g',{},svg), dustG=el('g',{},world), armsG=el('g',{},world), linksG=el('g',{},world), nodesG=el('g',{},world);
+  var world=el('g',{},svg), dustG=el('g',{},world), armsG=el('g',{},world), spokesG=el('g',{},world), linksG=el('g',{},world), nodesG=el('g',{},world);
   stage.appendChild(svg);
 
-  var nodes={};
+  var nodes={}, hoverOn=null, hoverOff=null, hoverReady=true, pinned=false, spokes={}, hinted=null;
+  function hideSoon(){if(pinned)return;clearTimeout(hoverOff);hoverOff=setTimeout(function(){if(!pinned&&!card.matches(':hover'))deselect();},250);}
   people.forEach(function(p,k){
     var a=el('a',{href:urlFor(p.id),'class':'gx-node'+(p.memorial?' memorial':'')+(p.id===VIEWER?' is-you':''),'aria-label':p.id===VIEWER?'You':p.name},nodesG);
     var clip=el('clipPath',{id:'gx-clip-'+k},a), clipC=el('circle',{r:10},clip);
@@ -41,8 +42,11 @@ export const galaxyScript = String.raw`(function(){
     var mem=p.memorial?el('circle',{r:16,'class':'gx-mem'},a):null;
     var name=el('text',{'class':'gx-name'},a);name.textContent=first(p.id);
     var title=el('title',{},a);title.textContent=p.id===VIEWER?'You':p.name;
-    a.addEventListener('click',function(ev){if(!plain(ev))return;ev.preventDefault();ev.stopPropagation();if(moved)return;select(p.id);});
-    a.addEventListener('dblclick',function(ev){ev.preventDefault();ev.stopPropagation();openGalaxy(p.id);});
+    // Click or tap: open their galaxy at once (the card with your photos together follows). Hover or focus: their card.
+    a.addEventListener('click',function(ev){if(!plain(ev))return;ev.preventDefault();ev.stopPropagation();if(moved)return;openGalaxy(p.id,true,true);});
+    a.addEventListener('pointerenter',function(ev){if(ev.pointerType!=='mouse'||!hoverReady||pinned)return;clearTimeout(hoverOff);hoverOn=setTimeout(function(){showCard(p.id);},120);});
+    a.addEventListener('pointerleave',function(ev){if(ev.pointerType!=='mouse')return;clearTimeout(hoverOn);hideSoon();});
+    a.addEventListener('focus',function(){showCard(p.id);});
     nodes[p.id]={a:a,clipC:clipC,disc:disc,t:t,ring:ring,mem:mem,name:name,k:k,img:null,x:0,y:0,s:4,o:0,tx:0,ty:0,ts:4,to:0};
   });
   function paint(n){n.a.setAttribute('transform','translate('+n.x.toFixed(1)+','+n.y.toFixed(1)+')');
@@ -93,12 +97,29 @@ export const galaxyScript = String.raw`(function(){
       n.a.classList.toggle('named',n.o>.5&&(size>12||p.id===selected));
       if(p.portrait&&!n.img&&n.o>.5&&size>9){n.img=el('image',{href:'/media/'+p.portrait+'?w='+(size>40?256:96),preserveAspectRatio:'xMidYMid slice','clip-path':'url(#gx-clip-'+n.k+')'});n.a.insertBefore(n.img,n.ring);paint(n);}});}
 
+  // ---- lines from the person at the centre to everyone in their galaxy: click or tap one for their photos together ----
+  function drawSpokes(sp){
+    spokesG.replaceChildren();spokes={};hinted=null;var max=0;sp.stars.forEach(function(s){if(s.share>max)max=s.share;});
+    sp.stars.forEach(function(s){if(!s.rank)return;
+      var line=el('line',{x1:0,y1:0,x2:s.x,y2:s.y,'class':'gx-spoke ring-'+s.ring,'stroke-width':(1.2+9*(max?s.share/max:0)).toFixed(2)},spokesG);
+      // the hit area starts away from the centre, where all the lines bunch together
+      var f=Math.min(.85,160/Math.max(1,Math.hypot(s.x,s.y)));
+      var hit=el('line',{x1:s.x*f,y1:s.y*f,x2:s.x,y2:s.y,'class':'gx-spoke-hit'},spokesG);
+      spokes[s.id]=line;
+      // Hover lights the line and says what a click does; the photos come up on click or tap.
+      hit.addEventListener('mouseenter',function(){line.classList.add('hover');hinted=s.id;
+        tip.textContent=s.photos+' photo'+(s.photos===1?'':'s')+' of '+(s.id===VIEWER?'you':first(s.id))+' and '+(centre===VIEWER?'you':first(centre))+' \u00b7 click to see them';tip.hidden=false;});
+      hit.addEventListener('mousemove',function(ev){var b=stage.getBoundingClientRect();tip.style.left=(ev.clientX-b.left+14)+'px';tip.style.top=(ev.clientY-b.top+14)+'px';});
+      hit.addEventListener('mouseleave',function(){line.classList.remove('hover');tip.hidden=true;if(hinted===s.id)hinted=null;});
+      hit.addEventListener('click',function(ev){ev.stopPropagation();if(moved)return;tip.hidden=true;showCard(hinted!==null?hinted:s.id,true);});});
+  }
+
   // ---- gestures: drag, wheel, pinch, double-tap ----
   var pts={}, count=0, moved=false, start=null, pinch=null;
   svg.addEventListener('pointerdown',function(ev){if(!pts[ev.pointerId])count++;pts[ev.pointerId]={x:ev.clientX,y:ev.clientY};moved=false;
     start={x:ev.clientX,y:ev.clientY,cam:{x:cam.x,y:cam.y,w:cam.w,h:cam.h}};
     if(count===2){try{svg.setPointerCapture(ev.pointerId);}catch(e){}var v=Object.keys(pts).map(function(k){return pts[k];});pinch={d:Math.hypot(v[0].x-v[1].x,v[0].y-v[1].y),cam:{x:cam.x,y:cam.y,w:cam.w,h:cam.h},mid:toWorld((v[0].x+v[1].x)/2,(v[0].y+v[1].y)/2)};}});
-  svg.addEventListener('pointermove',function(ev){if(!pts[ev.pointerId])return;pts[ev.pointerId]={x:ev.clientX,y:ev.clientY};
+  svg.addEventListener('pointermove',function(ev){if(ev.pointerType==='mouse')hoverReady=true;if(!pts[ev.pointerId])return;pts[ev.pointerId]={x:ev.clientX,y:ev.clientY};
     if(count===2&&pinch){var v=Object.keys(pts).map(function(k){return pts[k];}),d=Math.hypot(v[0].x-v[1].x,v[0].y-v[1].y);cam={x:pinch.cam.x,y:pinch.cam.y,w:pinch.cam.w,h:pinch.cam.h};zoomAt(pinch.d/Math.max(1,d),pinch.mid.x,pinch.mid.y);moved=true;return;}
     if(!start)return;var dx=ev.clientX-start.x,dy=ev.clientY-start.y;if(!moved&&Math.hypot(dx,dy)>5){moved=true;svg.classList.add('dragging');try{svg.setPointerCapture(ev.pointerId);}catch(e){}}
     if(moved){var b=rect();cam.x=start.cam.x-dx/b.width*cam.w;cam.y=start.cam.y-dy/b.height*cam.h;applyCam();}});
@@ -123,10 +144,10 @@ export const galaxyScript = String.raw`(function(){
       else{var q=D.batch[p.id]||[1,0],a=Math.atan2(q[1],q[0]);n.tx=Math.cos(a)*1150;n.ty=Math.sin(a)*1150;n.ts=5;n.to=.2;}});
   }
   function setTitle(){var h1=document.querySelector('main h1');var text=mode==='batch'?'The whole batch':centre===VIEWER?'Who did I hang with?':'Who did '+first(centre)+' hang with?';if(h1)h1.textContent=text;}
-  function showGalaxy(sp,fly){mode='focus';current=sp;centre=sp.center;deselect();layoutGalaxy(sp);drawRings();animate();setTitle();
+  function showGalaxy(sp,fly){mode='focus';current=sp;centre=sp.center;deselect();layoutGalaxy(sp);drawRings();drawSpokes(sp);animate();setTitle();
     modeMine.classList.toggle('on',true);modeBatch.classList.remove('on');modeMine.textContent=centre===VIEWER?'My galaxy':first(centre)+'’s galaxy';renderTrail();
     if(fly!==false)flyTo(fitBox(0,0,FOCUS));}
-  function showBatch(){mode='batch';deselect();
+  function showBatch(){mode='batch';deselect();spokesG.replaceChildren();spokes={};
     people.forEach(function(p){var n=nodes[p.id],q=D.batch[p.id]||[0,0];n.tx=q[0];n.ty=q[1];n.ts=p.id===centre?22:11;n.to=1;n.a.classList.remove('inner','dim');n.a.classList.toggle('centre',p.id===centre);});
     drawArms(D.batchShape,BSCALE);animate(1000);setTitle();modeBatch.classList.add('on');modeMine.classList.remove('on');
     flyTo(fitBox(0,0,R1*BSCALE*1.08),1000);}
@@ -136,11 +157,12 @@ export const galaxyScript = String.raw`(function(){
     return fetch('/galaxy/'+id+'.json',{credentials:'same-origin'}).then(function(r){if(!r.ok)throw r;return r.json();}).then(function(sp){cache[id]=sp;return sp;});}
   // Each navigation takes a ticket; only the latest is drawn, so Back pressed mid-load wins over a late arrival.
   var ticket=0;
-  function openGalaxy(id,push){var mine=++ticket;
+  function openGalaxy(id,push,withCard){var mine=++ticket;clearTimeout(hoverOn);hoverReady=false;
+    if(id===centre&&mode==='focus'){if(withCard&&id!==VIEWER)showCard(id);return;}
     load(id).then(function(sp){if(mine!==ticket)return;
       trail=id===VIEWER?[VIEWER]:[VIEWER,id];
       if(push!==false&&history.pushState)history.pushState({galaxy:id},'',urlFor(id));
-      showGalaxy(sp);refreshList(id);}).catch(function(){if(mine===ticket)location.href=urlFor(id);});}
+      showGalaxy(sp);refreshList(id);if(withCard&&id!==VIEWER)showCard(id);}).catch(function(){if(mine===ticket)location.href=urlFor(id);});}
   window.addEventListener('popstate',function(){var m=/^\/galaxy(?:\/(\d+))?$/.exec(location.pathname);if(!m)return;var id=m[1]?Number(m[1]):VIEWER;
     trail=id===VIEWER?[VIEWER]:[VIEWER,id];
     var mine=++ticket;load(id).then(function(sp){if(mine!==ticket)return;showGalaxy(sp);refreshList(id);}).catch(function(){if(mine===ticket)location.reload();});});
@@ -156,7 +178,8 @@ export const galaxyScript = String.raw`(function(){
   var modes=h('div','gx-modes'), modeMine=h('button','on','My galaxy'), modeBatch=h('button','','Whole batch');modeMine.type=modeBatch.type='button';modes.append(modeMine,modeBatch);
   var tools=h('div','gx-tools'), zin=h('button','','+'), zout=h('button','','−'), fit=h('button','','⤢');
   [zin,zout,fit].forEach(function(b){b.type='button';});zin.setAttribute('aria-label','Zoom in');zout.setAttribute('aria-label','Zoom out');fit.setAttribute('aria-label','Show everything');tools.append(zin,zout,fit);
-  var hint=h('p','gx-hint','Drag to move · pinch or scroll to zoom · tap someone');
+  var tip=h('div','gx-tip');tip.hidden=true;stage.append(tip);
+  var hint=h('p','gx-hint','Drag to move · pinch or scroll to zoom · tap anyone to open their galaxy');
   stage.append(top,modes,tools,hint);setTimeout(function(){hint.classList.add('gone');},6000);
   modeMine.onclick=function(){if(mode==='batch')showGalaxy(current);else openGalaxy(VIEWER);};
   modeBatch.onclick=showBatch;
@@ -173,34 +196,46 @@ export const galaxyScript = String.raw`(function(){
   function drawHits(){results.replaceChildren();results.hidden=!hits.length;hits.forEach(function(p,k){var b=h('button',k===hl?'hl':'',p.id===VIEWER?'You':p.name);b.type='button';
     b.addEventListener('mousedown',function(e){e.preventDefault();pick(p.id);});results.append(b);});}
   function pick(id){q.value='';hits=[];drawHits();q.blur();var n=nodes[id];
-    if(mode==='focus'&&n.to<.5){openGalaxy(id);return;}flyTo(fitBox(n.tx,n.ty,mode==='batch'?320:260),700);setTimeout(function(){select(id);},300);}
+    if(mode==='focus'&&n.to<.5){openGalaxy(id);return;}flyTo(fitBox(n.tx,n.ty,mode==='batch'?320:260),700);setTimeout(function(){showCard(id);},300);}
   drawHits();
 
   // ---- the card: tap to look, not to leave ----
-  var card=h('div','gx-card'), close=h('button','gx-close','×'), who=h('div','gx-who'), face=h('div','gx-face'), nameEl=h('h2'), sub=h('p','gx-sub'), share=h('p','gx-share'), photosEl=h('p','gx-photos'), strip=h('div','gx-strip'), acts=h('div','gx-acts');
-  var openBtn=h('button','gx-go','Open their galaxy'), meetBtn=h('button','','Catch up at the reunion'), profile=h('a','gx-profile','Profile');
-  close.type=openBtn.type=meetBtn.type='button';close.setAttribute('aria-label','Close');
-  var whoText=h('div');whoText.append(nameEl,sub);who.append(face,whoText);acts.append(openBtn,meetBtn,profile);card.append(close,who,share,photosEl,strip,acts);stage.append(card);
+  // The card. Its top (face, name, one line) is the way into their galaxy: "See who they hung with ›" on a preview,
+  // "Back to your galaxy ›" on your own star, and plain text once their galaxy is the one on screen.
+  var card=h('div','gx-card'), close=h('button','gx-close','×'), who=h('button','gx-who'), face=h('div','gx-face'), nameEl=h('span','gx-name-line'), sub=h('span','gx-sub'),
+    stat=h('p','gx-stat'), strip=h('div','gx-strip'), acts=h('div','gx-acts'), memorial=h('a','gx-memorial','In memoriam');
+  var meetBtn=h('button','gx-meet','Catch up at the reunion'), profile=h('a','gx-profile','Profile');
+  close.type=meetBtn.type=who.type='button';close.setAttribute('aria-label','Close');memorial.href='/remembering-sachin';
+  var whoText=h('span','gx-who-text');whoText.append(nameEl,sub);who.append(face,whoText);acts.append(meetBtn,profile,memorial);card.append(close,who,stat,strip,acts);stage.append(card);
   close.onclick=deselect;
-  openBtn.onclick=function(){if(selected!==null)openGalaxy(selected);};
+  who.onclick=function(){if(selected!==null&&selected!==centre)openGalaxy(selected);};
+  card.addEventListener('pointerleave',function(ev){if(ev.pointerType==='mouse')hideSoon();});
   meetBtn.onclick=function(){if(selected===null||picked[selected])return;var id=selected,f=new FormData();f.append('action','add');f.append('target',id);f.append('next',urlFor(centre));
     meetBtn.disabled=true;fetch('/meet',{method:'POST',body:f,credentials:'same-origin'}).then(function(r){if(!r.ok)throw r;picked[id]=true;if(selected===id)meetBtn.textContent='On your catch-up list';}).catch(function(){meetBtn.textContent='Could not add. Try again.';}).then(function(){meetBtn.disabled=false;});};
-  function select(id){
-    if(id===centre&&mode==='focus'){deselect();return;}
-    selected=id;var p=byId[id],cn=first(centre),s=null;current.stars.forEach(function(x){if(x.id===id)s=x;});
+  // The card for someone: their share of the galaxy on screen and your photos together. For the person at the centre
+  // of someone else's galaxy, it shows your photos with them.
+  var cardTicket=0;
+  function showCard(id,pin){
+    clearTimeout(hoverOn);clearTimeout(hoverOff);pinned=!!pin;var mineCard=++cardTicket;
+    if(id===VIEWER&&id===centre&&mode==='focus'){deselect();return;}
+    selected=id;var p=byId[id],cn=first(centre),s=null,isCentre=id===centre&&mode==='focus';
+    current.stars.forEach(function(x){if(x.id===(isCentre?VIEWER:id))s=x;});
     people.forEach(function(o){nodes[o.id].a.classList.toggle('sel',o.id===id);});
+    for(var k in spokes)spokes[k].classList.toggle('on',Number(k)===id);
     face.replaceChildren();if(p.portrait){var im=h('img');im.src='/media/'+p.portrait+'?w=96';im.alt='';face.append(im);}else face.textContent=initials(id);
-    nameEl.textContent=id===VIEWER?'You':p.name;sub.replaceChildren();
-    if(p.memorial){var m=h('a','','In memoriam');m.href='/remembering-sachin';sub.append(m);}
-    share.textContent=mode==='focus'?(s?pct(s.share)+' of '+(centre===VIEWER?'your':cn+'’s')+' crowd':'Not in '+(centre===VIEWER?'your':cn+'’s')+' galaxy'):'';
-    var n=s?s.photos:0;photosEl.textContent=mode==='focus'&&s?n+' photo'+(n===1?'':'s')+' '+(centre===VIEWER?'together':'with '+cn):'';
+    nameEl.textContent=id===VIEWER?'You':p.name;
+    var opens=!isCentre&&id!==centre;who.disabled=!opens;who.classList.toggle('opens',opens);
+    sub.textContent=!opens?(id===VIEWER?'Your galaxy':'Their galaxy'):id===VIEWER?'Back to your galaxy \u203a':'See who they hung with \u203a';
+    memorial.hidden=!p.memorial;
+    var n=s?s.photos:0, ph=n+' photo'+(n===1?'':'s'), whose=centre===VIEWER?'your':cn+'’s';
+    stat.textContent=isCentre?(s?'You'+'’re '+pct(s.share)+' of '+cn+'’s crowd \u00b7 '+ph+' with you':'No photos with you yet')
+      :mode!=='focus'?'':s?pct(s.share)+' of '+whose+' crowd \u00b7 '+ph+' '+(centre===VIEWER?'together':'with '+cn):'Not in '+whose+' galaxy';
     strip.replaceChildren();
-    if(mode==='focus'&&s&&id!==centre){var url=id===VIEWER?'/galaxy/with/'+centre:centre===VIEWER?'/galaxy/with/'+id:'/galaxy/'+centre+'/with/'+id;
-      fetch(url,{credentials:'same-origin'}).then(function(r){return r.ok?r.text():'';}).then(function(html){if(selected!==id||!html)return;
+    if(mode==='focus'&&s){var url=isCentre||centre===VIEWER?'/galaxy/with/'+id:id===VIEWER?'/galaxy/with/'+centre:'/galaxy/'+centre+'/with/'+id;
+      fetch(url,{credentials:'same-origin'}).then(function(r){return r.ok?r.text():'';}).then(function(html){if(mineCard!==cardTicket||!html)return;
         var grid=new DOMParser().parseFromString(html,'text/html').querySelectorAll('.galaxy-shared-grid a');
         Array.prototype.slice.call(grid,0,8).forEach(function(a){var x=document.importNode(a,true);var img=x.querySelector('img');if(img)img.setAttribute('src',img.getAttribute('src').replace(/w=\d+/,'w=256'));strip.append(x);});
-        if(grid.length>8){var more=h('a','gx-more','See all '+grid.length);more.href=url;strip.append(more);}}).catch(function(){});}
-    openBtn.textContent=id===VIEWER?'Back to your galaxy':'Open their galaxy';
+        if(grid.length>8){var more=h('a','gx-more','See all '+grid.length+' \u203a');more.href=url;strip.append(more);}}).catch(function(){});}
     meetBtn.hidden=id===VIEWER||p.memorial||!D.catchup;meetBtn.textContent=picked[id]?'On your catch-up list':'Catch up at the reunion';
     profile.href='/people/'+id;profile.hidden=id===VIEWER;
     card.classList.add('open');
@@ -212,7 +247,7 @@ export const galaxyScript = String.raw`(function(){
       if(mode==='batch'){var keep={};keep[id]=true;sp.stars.slice(0,6).forEach(function(x){keep[x.id]=true;});people.forEach(function(o){nodes[o.id].a.classList.toggle('dim',!keep[o.id]);});}};
     if(mine)drawTo(mine);else load(id).then(drawTo).catch(function(){});
     semantic();}
-  function deselect(){selected=null;card.classList.remove('open');linksG.replaceChildren();people.forEach(function(o){nodes[o.id].a.classList.remove('sel','dim');});semantic();}
+  function deselect(){clearTimeout(hoverOn);clearTimeout(hoverOff);pinned=false;for(var k in spokes)spokes[k].classList.remove('on');selected=null;card.classList.remove('open');linksG.replaceChildren();people.forEach(function(o){nodes[o.id].a.classList.remove('sel','dim');});semantic();}
   addEventListener('keydown',function(e){if(e.target===q)return;if(e.key==='Escape')deselect();else if(e.key==='+'||e.key==='=')zin.click();else if(e.key==='-')zout.click();});
 
   // ---- the list under the map ----
@@ -231,7 +266,7 @@ export const galaxyScript = String.raw`(function(){
   people.forEach(function(p){var n=nodes[p.id],q=D.batch[p.id]||[0,0];n.x=q[0];n.y=q[1];n.s=3;n.o=0;paint(n);});
   cam=fitBox(0,0,FOCUS);applyCam();showGalaxy(D.galaxy,false);
   addEventListener('resize',function(){flyTo(mode==='batch'?fitBox(0,0,R1*BSCALE*1.08):fitBox(0,0,FOCUS),1);});
-  var hash=/^#m(\d+)$/.exec(location.hash);if(hash&&nodes[Number(hash[1])])setTimeout(function(){select(Number(hash[1]));},950);
+  var hash=/^#m(\d+)$/.exec(location.hash);if(hash&&nodes[Number(hash[1])])setTimeout(function(){showCard(Number(hash[1]));},950);
 })();`;
 
 export const galaxyCSS = `
@@ -279,6 +314,10 @@ export const galaxyCSS = `
 .gx-init{fill:#fffcf6;font-weight:700;text-anchor:middle;dominant-baseline:central;pointer-events:none}
 .gx-name{fill:#f1e4d1;font-size:13px;text-anchor:middle;opacity:0;transition:opacity .25s;pointer-events:none}.gx-node.named .gx-name{opacity:.95}
 .gx-link{fill:none;stroke:#f6d28f;stroke-opacity:.75;stroke-width:2}
+.gx-spoke{stroke:#e0a95a;stroke-linecap:round;stroke-opacity:.28;pointer-events:none;animation:gx-in .9s ease-out}.gx-spoke.ring-1{stroke-opacity:.2}.gx-spoke.ring-2{stroke-opacity:.14}.gx-spoke.ring-3{stroke-opacity:.07}
+.gx-spoke.on,.gx-spoke.hover{stroke:#f6d28f;stroke-opacity:.95}.gx-spoke-hit{stroke:transparent;stroke-width:18;cursor:pointer}
+.gx-tip{position:absolute;z-index:4;pointer-events:none;background:#221c18;border:1px solid #e0a95a;color:#f3e9dc;border-radius:10px;padding:5px 10px;font-size:13px;white-space:nowrap;box-shadow:0 6px 18px #0007}
+@keyframes gx-in{from{stroke-opacity:0}}
 .gx-top{position:absolute;left:12px;right:12px;top:12px;display:flex;gap:10px;align-items:center;pointer-events:none}.gx-top>*{pointer-events:auto}
 .gx-trail{display:flex;gap:4px;align-items:center;overflow-x:auto;scrollbar-width:none;min-width:0}
 .gx-chip{display:flex;align-items:center;gap:6px;border:1px solid #3a302a;background:#1d1815d9;color:#f3e9dc;border-radius:99px;padding:3px 10px 3px 3px;margin:0;font-size:13px;white-space:nowrap}
@@ -292,10 +331,15 @@ export const galaxyCSS = `
 .gx-hint{position:absolute;left:50%;transform:translateX(-50%);bottom:64px;margin:0;color:#b3a696;font-size:12px;background:#1d1815cc;padding:4px 10px;border-radius:99px;transition:opacity .6s;white-space:nowrap}.gx-hint.gone{opacity:0}
 .gx-card{position:absolute;right:12px;top:60px;width:320px;max-height:calc(100% - 140px);overflow:auto;background:#221c18;border:1px solid #3a302a;border-radius:16px;padding:16px;box-shadow:0 18px 40px #0008;transform:translateX(120%);transition:transform .35s cubic-bezier(.2,.8,.2,1)}
 .gx-card.open{transform:none}.gx-close{position:absolute;right:8px;top:6px;background:none!important;color:#b3a696;font-size:20px;padding:4px 8px;margin:0}
-.gx-who{display:flex;gap:12px;align-items:center}.gx-face{width:56px;height:56px;border-radius:50%;overflow:hidden;display:grid;place-items:center;font-weight:700;background:#4a3c34;flex:none}.gx-face img{width:100%;height:100%;object-fit:cover}
+.gx-who{display:flex;gap:12px;align-items:center;width:calc(100% - 24px);text-align:left;background:none;border:0;border-radius:12px;padding:6px;margin:-6px 0 0 -6px;color:inherit;font:inherit}
+.gx-who.opens{cursor:pointer}.gx-who.opens:hover,.gx-who.opens:focus-visible{background:#2f2621}.gx-who:disabled{cursor:default;opacity:1}
+.gx-who-text{display:flex;flex-direction:column;min-width:0}.gx-name-line{font:600 1.1rem var(--serif,Georgia,serif);color:#f3e9dc}
+.gx-sub{font-size:.85rem;color:#b3a696}.gx-who.opens .gx-sub{color:#e0a95a;transition:transform .2s}.gx-who.opens:hover .gx-sub{transform:translateX(3px)}
+.gx-stat{color:#f3e9dc!important;margin:.7rem 0 .2rem!important}.gx-memorial{font-size:.85rem}
+.gx-acts .gx-meet{background:#3a2e27;color:#f3e9dc}.gx-face{width:56px;height:56px;border-radius:50%;overflow:hidden;display:grid;place-items:center;font-weight:700;background:#4a3c34;flex:none}.gx-face img{width:100%;height:100%;object-fit:cover}
 .gx-card h2{font:600 1.1rem var(--serif,Georgia,serif);margin:0;color:#f3e9dc}.gx-card p{margin:.35rem 0;color:#b3a696}.gx-card a{color:#e0a95a}.gx-share{color:#f3e9dc!important;font-size:1.05rem}
-.gx-strip{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:10px 0}.gx-strip a{display:block;aspect-ratio:1;overflow:hidden;border-radius:6px;background:#3a2e27}.gx-strip img{width:100%;height:100%;object-fit:cover;display:block;font-size:0;color:transparent}.gx-more{grid-column:1/-1;font-size:.85rem}
-.gx-acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}.gx-acts button{margin:0;border-radius:10px;padding:9px 12px;background:#3a2e27;color:#f3e9dc}.gx-acts .gx-go{background:#b4583f;color:#fff}
+.gx-strip{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:10px 0}.gx-strip a{display:block;aspect-ratio:1;overflow:hidden;border-radius:6px;background:#3a2e27}.gx-strip img{width:100%;height:100%;object-fit:cover;display:block;font-size:0;color:transparent}.gx-strip a.gx-more{grid-column:1/-1;aspect-ratio:auto;background:none;overflow:visible;font-size:.85rem;color:#e0a95a}
+.gx-acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}.gx-acts button{margin:0;border-radius:10px;padding:9px 12px;background:#3a2e27;color:#f3e9dc}
 @media(max-width:700px){.galaxy-stage{height:78vh;border-radius:1rem}.gx-top{flex-wrap:wrap}.gx-search{margin-left:0;flex:1 1 100%}.gx-search input{width:100%}
  .gx-tools{bottom:64px}.gx-hint{bottom:66px;white-space:normal;text-align:center;width:80%}
  .gx-card{left:0;right:0;top:auto;bottom:0;width:auto;max-height:70%;border-radius:18px 18px 0 0;transform:translateY(110%)}.gx-card.open{transform:none}}
