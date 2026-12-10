@@ -210,17 +210,21 @@ Portraits use the existing 96 and 256 widths.
 
 ### Privacy
 
-- Every member can already see every visible photo and its tags, so the pair counts reveal nothing new. The page
-  still never shows hidden memories, removed tags or suspended members. The snapshot itself is never served to
-  members; each page gets only the slice described above.
+- Every member can already see every visible photo and its tags, so the pair counts reveal nothing new. Pages
+  never show hidden memories, removed tags or suspended members. The raw snapshot is never served; each page gets
+  one person's slice plus the batch layout.
 - The CSV is admins only.
 
 ## Decided by Hari (10 Dec)
 
-- **Only your own galaxy.** There is no `/galaxy/<id>`. "Hung out most with" appears only on your own profile.
-  Other people appear as stars in your galaxy and in the batch zoom-out. Tapping one shows only what you share with
-  them (photos together, closeness, catch-up), never their own ranking. `/galaxy/with/<id>` returns only photos the
-  viewer is in.
+- **Explore anyone's galaxy (changed by Hari, 10 Dec, 22:32; replaces "only your own galaxy").** `/galaxy` is your
+  galaxy and the starting point. Tapping anyone (a star, a row's "Who did Arun hang with?", a dot in the zoom-out)
+  opens their galaxy at `/galaxy/<id>`, centred on them, with their shares ("18% of Arun's crowd"); you can keep
+  hopping, and the browser's back button retraces the path. The swap happens in place (the tapped star glides to the
+  centre). Every other galaxy has "Back to your galaxy". Photos of any two people: `/galaxy/<a>/with/<b>`.
+  Catch-up buttons always concern you and never appear on your own row. "Hung out most with" stays on your own
+  profile only.
+- **Copy (Hari, 22:31):** human, no explanation of the scoring.
 - **Scoring is a softmax, and need not be symmetric** (see The score).
 - **Sachin is included, with a memorial mark.** He is a normal star in others' galaxies and in the zoom-out, with a
   small memorial mark. His panel links to `/remembering-sachin` and has no catch-up button. His homage page is

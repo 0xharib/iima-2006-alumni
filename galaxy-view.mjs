@@ -39,38 +39,48 @@ const face = (person, width = 96) => person.portrait
 
 const memorialMark = `<a class="galaxy-memorial" href="/remembering-sachin">In memoriam</a>`;
 
-function row(person, groups, {catchupAvailable, picked}) {
+// Whose crowd a row belongs to: "your" in your own galaxy, "Arun's" in his.
+function row(person, groups, {viewer, center, own, centerName, catchupAvailable, picked}) {
+  const you = person.id === viewer, first = firstName(person.name), whose = own ? 'your' : e(firstName(centerName)) + "'s";
+  const home = own ? '/galaxy' : '/galaxy/' + center;
   const group = groups.get(person.group);
-  const catchup = person.memorial || !catchupAvailable ? ''
+  const catchup = you || person.memorial || !catchupAvailable ? ''
     : picked.has(person.id) ? `<p class="meet-status">On your catch-up list</p>`
-    : `<form method="post" action="/meet" class="meet-form galaxy-meet">${hidden('action', 'add')}${hidden('target', person.id)}${hidden('next', '/galaxy#m' + person.id)}<button type="submit">Catch up at the reunion</button></form>`;
-  const low = person.rank > 40 || person.photos < 2
-    ? `<a class="galaxy-more" href="/compose?next=%2Fgalaxy%23m${person.id}">Have photos with ${e(firstName(person.name))}? Upload them</a>` : '';
-  return `<li id="m${person.id}" class="galaxy-person ring-${person.ring}">${face(person)}<div class="galaxy-person-text">
-    <p class="galaxy-name"><a href="/people/${person.id}">${e(person.name)}</a>${person.memorial ? ' ' + memorialMark : ''}</p>
-    <p class="galaxy-share">${shareLabel(person.share)} of your crowd · ${photosLabel(person.photos)}</p>
+    : `<form method="post" action="/meet" class="meet-form galaxy-meet">${hidden('action', 'add')}${hidden('target', person.id)}${hidden('next', home + '#m' + person.id)}<button type="submit">Catch up at the reunion</button></form>`;
+  const photos = own || you ? '/galaxy/with/' + (you ? center : person.id) : '/galaxy/' + center + '/with/' + person.id;
+  const photosLabel2 = own || you ? 'Your photos together' : `Photos of ${e(firstName(centerName))} and ${e(first)}`;
+  const low = !you && (person.rank > 40 || person.photos < 2)
+    ? `<a class="galaxy-more" href="/compose?next=${encodeURIComponent(home + '#m' + person.id)}">Have photos ${own ? 'with' : 'of ' + e(firstName(centerName)) + ' and'} ${e(first)}? Upload them</a>` : '';
+  return `<li id="m${person.id}" class="galaxy-person ring-${person.ring}${you ? ' is-you' : ''}">${face(person)}<div class="galaxy-person-text">
+    <p class="galaxy-name">${you ? 'You' : `<a href="/people/${person.id}">${e(person.name)}</a>`}${person.memorial ? ' ' + memorialMark : ''}</p>
+    <p class="galaxy-share">${shareLabel(person.share)} of ${whose} crowd · ${photosLabel(person.photos)}</p>
     ${group ? `<p class="galaxy-group">${e(group)}</p>` : ''}
-    <details class="galaxy-photos" data-shared="/galaxy/with/${person.id}"><summary>Your photos together</summary><p><a href="/galaxy/with/${person.id}">See your photos with ${e(firstName(person.name))}</a></p></details>
+    <p class="galaxy-open-row">${you ? `<a class="galaxy-open" href="/galaxy">Back to your galaxy</a>` : `<a class="galaxy-open" href="/galaxy/${person.id}" data-galaxy-open="${person.id}">Who did ${e(first)} hang with?</a>`}</p>
+    <details class="galaxy-photos" data-shared="${photos}"><summary>${photosLabel2}</summary><p><a href="${photos}">See the photos</a></p></details>
     ${catchup}${low}</div></li>`;
 }
 
-// slice: viewerSlice(); batch: batchSlice(); picked: Set of ids already on the viewer's catch-up list.
-export function galaxyPage({slice, batch, uploaded = false, now = Date.now(), catchupAvailable = false, picked = new Set()}) {
+// slice: viewerSlice(); batch: batchSlice(); viewer: the signed-in member; centerName: whose galaxy this is.
+export function galaxyPage({slice, batch, viewer, centerName = '', uploaded = false, now = Date.now(), catchupAvailable = false, picked = new Set()}) {
+  const own = slice.center === viewer, first = e(firstName(centerName));
   const groups = new Map((batch.groups || []).map(g => [g.id, g.name]));
-  const others = slice.people.filter(p => p.id !== slice.me);
+  const others = slice.people.filter(p => p.id !== slice.center);
   const never = slice.neverCount > 0
-    ? `<p class="galaxy-never">${slice.neverCount} batchmate${slice.neverCount === 1 ? '' : 's'} you've never been caught in a frame with. Yet.</p>` : '';
-  return `<section class="galaxy" data-galaxy>
+    ? `<p class="galaxy-never">${slice.neverCount} batchmate${slice.neverCount === 1 ? '' : 's'} ${own ? "you've" : first + ' has'} never been caught in a frame with. Yet.</p>` : '';
+  const ctx = {viewer, center: slice.center, own, centerName, catchupAvailable, picked};
+  return `<section class="galaxy" data-galaxy data-center="${slice.center}">
   <header class="galaxy-head">
-    <p class="sub">Twenty years of photos, and the same faces keep turning up next to yours.</p>
+    ${own ? '' : `<p class="galaxy-back"><a href="/galaxy" data-galaxy-open="${viewer}">Back to your galaxy</a></p>`}
+    <p class="sub">${own ? 'Twenty years of photos, and the same faces keep turning up next to yours.'
+      : `Twenty years of photos, and these are the faces that kept turning up next to ${first}.`}</p>
     <p class="galaxy-updated">${updated(slice.computedAt, now)}</p></header>
   ${uploaded ? `<p class="galaxy-banner" role="status">Got them. Give us till about ${nextUpdateLabel(now)} to spot everyone in there.</p>` : ''}
-  ${slice.thin ? `<p class="galaxy-thin">The photos haven't caught up with you yet.</p>` : ''}
+  ${slice.thin ? `<p class="galaxy-thin">The photos haven't caught up with ${own ? 'you' : first} yet.</p>` : ''}
   <figure class="galaxy-stage"></figure>
   <div class="galaxy-actions"><button type="button" class="galaxy-zoom" data-galaxy-zoom hidden>Zoom out to the whole batch</button>${UPLOAD}</div>
   ${never}
-  ${others.length ? `<h2 class="galaxy-list-title">The usual suspects</h2><ol class="galaxy-list">${others.map(p => row(p, groups, {catchupAvailable, picked})).join('')}</ol>` : ''}
-  <script type="application/json" id="galaxy-data">${embedJSON({slice, batch})}</script>
+  ${others.length ? `<h2 class="galaxy-list-title">The usual suspects</h2><ol class="galaxy-list">${others.map(p => row(p, groups, ctx)).join('')}</ol>` : ''}
+  <script type="application/json" id="galaxy-data">${embedJSON({slice, batch, viewer})}</script>
   <script src="/galaxy.js" defer></script>
 </section>`;
 }
@@ -78,20 +88,22 @@ export function galaxyPage({slice, batch, uploaded = false, now = Date.now(), ca
 export const galaxyMissingPage = () => `<section class="galaxy">
   <p class="galaxy-thin">Still joining the dots. Check back in a bit.</p><div class="galaxy-actions">${UPLOAD}</div></section>`;
 
-export function sharedPhotosPage(other, photos) {
-  const name = e(other.name);
-  return `<section class="galaxy-shared"><p><a href="/galaxy#m${other.id}">Back to your galaxy</a></p>
-
-  ${photos.length ? `<p class="sub">${photos.length} photo${photos.length === 1 ? '' : 's'} together, newest first.</p>
-  <div class="galaxy-shared-grid">${photos.map((p, i) => `<a href="/media/${e(p.media)}" data-memory-href="/posts/${e(p.post)}"><img src="/media/${e(p.media)}?w=480" alt="Photo ${i + 1} of you and ${name}${p.album_title ? ', ' + e(p.album_title) : ''}" loading="lazy" decoding="async"></a>`).join('')}</div>`
-  : `<p class="galaxy-thin">No photos of you together yet.</p>`}
-  <p><a class="galaxy-more" href="/compose?next=%2Fgalaxy%23m${other.id}">Have photos with ${e(firstName(other.name))}? Upload them</a></p></section>`;
+// Photos of `a` and `b` together. The back link returns to a's galaxy (yours when a is you).
+export function sharedPhotosPage(a, b, photos, viewer) {
+  const own = a.id === viewer, name = e(b.name);
+  const back = own ? `<a href="/galaxy#m${b.id}">Back to your galaxy</a>` : `<a href="/galaxy/${a.id}#m${b.id}">Back to ${e(firstName(a.name))}'s galaxy</a>`;
+  const who = own ? 'you and ' + name : e(a.name) + ' and ' + name;
+  return `<section class="galaxy-shared"><p>${back}</p>
+  ${photos.length ? `<p class="sub">${photos.length} photo${photos.length === 1 ? '' : 's'} of ${who}.</p>
+  <div class="galaxy-shared-grid">${photos.map((p, i) => `<a href="/media/${e(p.media)}" data-memory-href="/posts/${e(p.post)}"><img src="/media/${e(p.media)}?w=480" alt="Photo ${i + 1} of ${who}${p.album_title ? ', ' + e(p.album_title) : ''}" loading="lazy" decoding="async"></a>`).join('')}</div>`
+  : `<p class="galaxy-thin">No photos of ${who} together yet.</p>`}
+  <p><a class="galaxy-more" href="/compose?next=${encodeURIComponent((own ? '/galaxy' : '/galaxy/' + a.id) + '#m' + b.id)}">Have photos of ${who}? Upload them</a></p></section>`;
 }
 
 // Home: "Your inner circle: Arun, Neha and Vikram." with their faces. Nothing for a thin galaxy.
 export function galaxyHomeCard(slice) {
   if (!slice || slice.thin) return '';
-  const top = slice.people.filter(p => p.id !== slice.me).slice(0, 3);
+  const top = slice.people.filter(p => p.id !== slice.center).slice(0, 3);
   const names = top.map(p => e(firstName(p.name)));
   const list = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0];
   return `<section class="galaxy-home" aria-label="${GALAXY_TITLE}"><div class="galaxy-home-faces">${top.map(p => face(p)).join('')}</div>
@@ -102,7 +114,7 @@ export function galaxyHomeCard(slice) {
 // Your own profile: the five you hung out with most, each linking to their row in your galaxy.
 export function galaxyProfileStrip(slice) {
   if (!slice || slice.thin) return '';
-  const top = slice.people.filter(p => p.id !== slice.me).slice(0, 5);
+  const top = slice.people.filter(p => p.id !== slice.center).slice(0, 5);
   return `<section class="profile-section galaxy-strip"><h2>Hung out most with</h2><ul>${top.map(p =>
     `<li><a href="/galaxy#m${p.id}">${face(p)}<span>${e(firstName(p.name))}</span><small>${shareLabel(p.share)}</small></a></li>`).join('')}</ul>
     <p><a href="/galaxy">See your galaxy</a></p></section>`;

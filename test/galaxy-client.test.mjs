@@ -14,7 +14,7 @@ test('/galaxy.js is served as JavaScript and parses', async () => {
 });
 
 test('script reads only #galaxy-data and uses no eval, innerHTML or inline handlers', () => {
-  assert.match(galaxyScript, /getElementById\('galaxy-data'\)/);
+  assert.match(galaxyScript, /querySelector\('#galaxy-data'\)/);
   assert.doesNotMatch(galaxyScript, /\beval\(|new Function|innerHTML\s*=|outerHTML\s*=|insertAdjacentHTML|setAttribute\('on/);
 });
 
@@ -26,4 +26,11 @@ test('script respects reduced motion and draws the three ring labels', () => {
 test('siteCSS contains the galaxy styles', () => {
   assert.match(galaxyCSS, /\.galaxy-stage/);
   assert.ok(siteCSS.includes(galaxyCSS));
+});
+
+test('exploring: stars open that person\'s galaxy in place, and back/forward work', () => {
+  assert.match(galaxyScript, /history\.pushState/);
+  assert.match(galaxyScript, /addEventListener\('popstate'/);
+  assert.match(galaxyScript, /data-galaxy-open/);
+  assert.match(galaxyScript, /'\/galaxy\/'\+/);
 });

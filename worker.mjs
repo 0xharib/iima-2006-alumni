@@ -102,7 +102,7 @@ export default {
         const html = (await response.text()).replace('<html lang="en" data-theme="dark"','<html lang="en" data-theme="light"');
         response = new Response(html,{status:response.status,headers:response.headers});
       }
-      const acceptedPage=/^\/(?:$|signin$|memories$|people(?:\/\d+)?$|reunion$|gallery$|photos-of-you$|galaxy$|topics(?:\/[\w-]+)?$|posts\/[\w-]+$|notifications$|compose$|wa\/(?:batch)?$)/;
+      const acceptedPage=/^\/(?:$|signin$|memories$|people(?:\/\d+)?$|reunion$|gallery$|photos-of-you$|galaxy(?:\/\d+)?$|topics(?:\/[\w-]+)?$|posts\/[\w-]+$|notifications$|compose$|wa\/(?:batch)?$)/;
       const automated=/bot|crawler|spider|preview|whatsapp|facebookexternalhit/i.test(request.headers.get('User-Agent')||'');
       const intent=(request.headers.get('Sec-Purpose')||'')+' '+(request.headers.get('Purpose')||'');
       if(request.method==='GET' && response.ok && acceptedPage.test(path) &&
@@ -1206,21 +1206,26 @@ async function route(req, env, record, setViewer, ctx) {
     return renderPage(row.name,page.person({...row,literary:literaryProfile(literary),lifeGenerated:!!String(details.life||'').trim()&&selected.filter(item=>item.field==='life').at(-1)?.source==='selected_enrichment',linkedin:imported['LinkedIn URL'],profileLinks:imported['Profile links']},attendanceNames[key===me?row.own_attendance:row.status],details,photos,stories,me,pilot,id(),Object.fromEntries(profilePhotos.map(photo=>[photo.slot,photo])),meet,key===me&&await faceSchema(db),yearbook,admin,key===me?galaxyProfileStrip(await mySlice()):''),member,{home:true,active:'/people'});
   }
 
-  // "Who did I hang with?": your own galaxy only; another member's ranking is never shown.
+  // "Who did I hang with?": your galaxy at /galaxy; tap anyone to open theirs at /galaxy/<id> and keep exploring.
   if ((path==='/galaxy' || path.startsWith('/galaxy/')) && !post) {
     if (!galaxyVisible()) return missing();
-    const snapshot=await loadSnapshot(env);
-    if (path==='/galaxy') {
-      if (!snapshot) return show(GALAXY_TITLE,galaxyMissingPage());
-      const meet=await meetSummary();
-      return show(GALAXY_TITLE,galaxyPage({slice:viewerSlice(snapshot,me),batch:batchSlice(snapshot,me),
-        uploaded:u.searchParams.get('uploaded')==='1',catchupAvailable:!!meet.available,picked:new Set((meet.picked||[]).map(p=>Number(p.id)))}));
+    const m=path.match(/^\/galaxy(?:\/(\d{1,9}))?(?:\/with\/(\d{1,9}))?$/);
+    if (!m) return missing();
+    const person=async id=>one('SELECT r.id,r.name FROM roster r WHERE r.id=? AND NOT EXISTS(SELECT 1 FROM members m WHERE m.id=r.id AND m.suspended=1)',Number(id));
+    const center=m[1]?await person(m[1]):{id:me,name:member.name};
+    if (!center) return missing();
+    if (m[2]) {
+      const other=await person(m[2]);
+      if (!other || other.id===center.id) return missing();
+      const own=center.id===me;
+      return show(own?'You and '+other.name:center.name+' and '+other.name,sharedPhotosPage(center,other,await sharedPhotos(db,center.id,other.id),me));
     }
-    const other=path.match(/^\/galaxy\/with\/(\d{1,9})$/);
-    if (!other || Number(other[1])===me) return missing();
-    const row=await one('SELECT r.id,r.name FROM roster r WHERE r.id=? AND NOT EXISTS(SELECT 1 FROM members m WHERE m.id=r.id AND m.suspended=1)',Number(other[1]));
-    if (!row) return missing();
-    return show('You and '+row.name,sharedPhotosPage(row,await sharedPhotos(db,me,row.id)));
+    const snapshot=await loadSnapshot(env);
+    const title=center.id===me?GALAXY_TITLE:'Who did '+(String(center.name||'').trim().split(/\s+/)[0]||'they')+' hang with?';
+    if (!snapshot) return show(title,galaxyMissingPage());
+    const meet=await meetSummary();
+    return show(title,galaxyPage({slice:viewerSlice(snapshot,center.id),batch:batchSlice(snapshot,center.id),viewer:me,centerName:center.name,
+      uploaded:u.searchParams.get('uploaded')==='1',catchupAvailable:!!meet.available,picked:new Set((meet.picked||[]).map(p=>Number(p.id)))}));
   }
   if (path==='/photos-of-you' && !post) return await faceSchema(db)?show('Photos of you',page.photosOfYou(await photosOfYou(db,me),Math.max(0,Math.min(300,Number(u.searchParams.get('removed'))||0)),galaxyVisible())):missing();
   if (path==='/profile') {

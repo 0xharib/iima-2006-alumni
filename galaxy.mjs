@@ -414,10 +414,10 @@ const radiusOf = rank => {
   return r0 + dr * Math.min(1, span ? (rank - from) / span : 0);
 };
 
-// The viewer's galaxy. Everyone sharing a photo with the viewer, closest first, placed around the viewer (0.5, 0.5):
-// distance by rank, angle by group, so a group reads as one arm of the galaxy.
-export function viewerSlice(snapshot, me) {
-  const people = snapshot.people, idx = people.findIndex(p => p.id === me);
+// One person's galaxy (the viewer's own, or anyone they tapped). Everyone sharing a photo with `center`, closest
+// first, placed around them (0.5, 0.5): distance by rank, angle by group, so a group reads as one arm.
+export function viewerSlice(snapshot, center) {
+  const people = snapshot.people, idx = people.findIndex(p => p.id === center);
   const shares = idx < 0 ? [] : sharesFor(ranked(snapshot), idx, snapshot.temperature);
   const groupOf = new Map();
   for (const g of snapshot.groups || []) for (const m of g.members) groupOf.set(m, g.id);
@@ -472,7 +472,7 @@ export function viewerSlice(snapshot, me) {
   const round = v => Math.round(v * 1e4) / 1e4;
   const self = idx < 0 ? null : people[idx];
   return {
-    me, computedAt: snapshot.computed_at, groups, lines,
+    center, computedAt: snapshot.computed_at, groups, lines,
     people: [
       ...(self ? [{id: self.id, name: self.name, portrait: self.portrait, memorial: self.memorial, ring: null, rank: null,
         share: null, photos: null, x: 0.5, y: 0.5, group: groupOf.get(self.id) ?? null}] : []),
@@ -488,9 +488,9 @@ export function viewerSlice(snapshot, me) {
   };
 }
 
-// The whole batch, for the zoom-out: positions and group names, no scores.
-export function batchSlice(snapshot, me) {
-  const idx = snapshot.people.findIndex(p => p.id === me);
+// The whole batch, for the zoom-out: positions and group names, no scores. `mine` marks the centre's top 40.
+export function batchSlice(snapshot, center) {
+  const idx = snapshot.people.findIndex(p => p.id === center);
   const mine = new Set(idx < 0 ? [] : sharesFor(ranked(snapshot), idx, snapshot.temperature)
     .slice(0, RINGS[2].upTo).map(s => snapshot.people[s.j].id));
   return {
@@ -500,11 +500,11 @@ export function batchSlice(snapshot, me) {
   };
 }
 
-// Photos both members are in (same definition as the snapshot), newest memory first.
-export async function sharedPhotos(db, me, other) {
+// Photos both people are in (same definition as the snapshot), newest memory first.
+export async function sharedPhotos(db, a, b) {
   return all(db, `WITH ${MEMBER_CTES}
     SELECT m.media,m.post,a.title AS album_title FROM inphoto m JOIN posts p ON p.id=m.post
       LEFT JOIN memory_albums a ON a.post=m.post
     WHERE m.member IN (?,?) GROUP BY m.media,m.post HAVING count(DISTINCT m.member)=2
-    ORDER BY p.created DESC,m.media DESC`, Number(me), Number(other));
+    ORDER BY p.created DESC,m.media DESC`, Number(a), Number(b));
 }

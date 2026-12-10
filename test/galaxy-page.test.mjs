@@ -51,7 +51,7 @@ test('page shows title, upload button, ranked text list with shares and the data
 test('the slice: rings, shares adding to 100, positions inside the square, no-one unrelated', async () => {
   const w = await world();
   const s = viewerSlice(await loadSnapshot(w.env), 2);
-  assert.equal(s.me, 2); assert.equal(s.thin, false);
+  assert.equal(s.center, 2); assert.equal(s.thin, false);
   const others = s.people.filter(p => p.id !== 2);
   assert.deepEqual(others.map(p => p.id), [3, 4, 5, 6, 1]);   // by raw; ties by roster position
   assert.ok(Math.abs(others.reduce((t, p) => t + p.share, 0) - 1) < 1e-9);
@@ -116,14 +116,61 @@ test('nextUpdateLabel', () => {
   assert.equal(nextUpdateLabel(Date.parse('2026-12-10T17:00:00Z')), '22:55');   // 22:30 exactly → 22:45 + 10
 });
 
-test('shares are one-directional and no route shows someone else\'s galaxy', async () => {
+test('shares are one-directional', async () => {
   const w = await world();
   const snap = await loadSnapshot(w.env);
   const from2 = viewerSlice(snap, 2).people.find(p => p.id === 3).share;
   const from3 = viewerSlice(snap, 3).people.find(p => p.id === 2).share;
   assert.notEqual(from2, from3);
-  assert.equal((await w.page('/galaxy/3')).status, 404);
-  assert.equal(data(await body(await w.page('/galaxy?member=3'))).slice.me, 2);
+  assert.equal(data(await body(await w.page('/galaxy?member=3'))).slice.center, 2);   // the query is ignored
+});
+
+test('tapping a person opens their galaxy: /galaxy/<id> is centred on them', async () => {
+  const w = await world();
+  const html = await body(await w.page('/galaxy/3'));
+  assert.equal(data(html).slice.center, 3);
+  assert.equal(data(html).viewer, 2);
+  assert.match(html, /Who did Third hang with\?/);
+  assert.match(html, /href="\/galaxy"[^>]*>Back to your galaxy/);
+  assert.match(html, /\d+% of Third's crowd/);
+  assert.doesNotMatch(html, /of your crowd/);
+});
+
+test('your own galaxy has no back link, and /galaxy/<you> is your galaxy', async () => {
+  const w = await world();
+  assert.doesNotMatch(await body(await w.page()), /Back to your galaxy/);
+  assert.equal(data(await body(await w.page('/galaxy/2'))).slice.center, 2);
+});
+
+test('every row links to that person\'s galaxy; you appear as "You" with no catch-up form', async () => {
+  const w = await world();
+  const html = await body(await w.page('/galaxy/3'));
+  const mine = html.match(/<li id="m2"[\s\S]*?<\/li>/)[0];
+  assert.match(mine, />You</);
+  assert.doesNotMatch(mine, /action="\/meet"/);
+  const li1 = html.match(/<li id="m1"[\s\S]*?<\/li>/)[0];
+  assert.match(li1, /href="\/galaxy\/1"[^>]*>Who did Test hang with\?/);
+  assert.match(li1, /name="next" value="\/galaxy\/3#m1"/);
+});
+
+test('unknown or suspended people have no galaxy', async () => {
+  const w = await world();
+  assert.equal((await w.page('/galaxy/999')).status, 404);
+  w.sqlite.exec("INSERT INTO members(id,role,invited,suspended) VALUES(5,'member',1,1)");
+  assert.equal((await w.page('/galaxy/5')).status, 404);
+});
+
+test('a thin galaxy of someone else names them', async () => {
+  const w = await world();
+  assert.match(await body(await w.page('/galaxy/7')), /The photos haven't caught up with Seventh yet\./);
+});
+
+test('photos of two other people: /galaxy/<a>/with/<b>', async () => {
+  const w = await world();
+  const html = await body(await w.page('/galaxy/4/with/5'));
+  assert.deepEqual([...html.matchAll(/href="\/media\/(post\/gu\d+)"/g)].map(m => m[1]), ['post/gu7']);
+  assert.match(html, /href="\/galaxy\/4#m5"[^>]*>Back to Fourth's galaxy/);
+  assert.equal((await w.page('/galaxy/4/with/4')).status, 404);
 });
 
 test('Sachin has a memorial mark, a link to his page and no catch-up form', async () => {
