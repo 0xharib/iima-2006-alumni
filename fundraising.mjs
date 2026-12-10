@@ -33,7 +33,7 @@ function pledgeForm(c, own, notice){
     <fieldset class="giving-choice"><legend>Recognition</legend><div class="giving-choice-options"><label><input type="radio" name="recognition" value="credit"${credit?' checked':''}> I’m happy to be credited by name</label>
     <label><input type="radio" name="recognition" value="anonymous"${credit?'':' checked'}> Keep my pledge anonymous to classmates</label></div></fieldset>
     <p class="giving-privacy">Fundraising admins can see your name and pledge amount. Sujay and Tahseen will use these details to follow up.</p>
-    <button name="action" value="save">${own?'Update pledge':'Save pledge'}</button>
+    <div class="giving-pledge-actions"><button name="action" value="save">${own?'Update pledge':'Save pledge'}</button>${own&&c.id==='sharanya'?`<a class="cta giving-donate" href="https://sharanyaearth.org/join-us/" target="_blank" rel="noopener noreferrer">Donate</a>`:''}</div>
     </form>
     ${own?`<details class="giving-withdraw"><summary>Withdraw pledge</summary><form action="/fundraising/pledge" method="post">${hidden('cause',c.id)}${hidden('revision',own.revision)}<button name="action" value="withdraw">Confirm withdrawal</button></form></details>`:''}
     </div>`;
@@ -185,7 +185,9 @@ export const fundraisingCSS=`
 .giving-pledge form:has(input[name=recognition][value=credit]:checked) .giving-privacy{display:none}
 .giving-pledge .giving-privacy{font-size:.84rem;color:var(--muted);margin:.48rem 0 .7rem}
 .giving-pledge button,.giving-admin button{margin:0;background:var(--brick);color:var(--on-brick);border:0;min-height:42px}.giving-pledge button:hover,.giving-admin button:hover{background:var(--brick-deep)}
-.giving-pledge form>button[value="save"]{margin-block-start:.85rem}
+.giving-pledge-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.55rem;margin-block-start:.85rem}
+.giving-pledge-actions .giving-donate{display:inline-flex;align-items:center;justify-content:center;min-height:42px;box-sizing:border-box;border:1px solid var(--line);background:var(--paper);color:var(--ink);text-decoration:none;padding:.45rem .85rem;border-radius:8px}
+.giving-pledge-actions .giving-donate:hover{border-color:var(--brick);color:var(--brick)}
 .giving-withdraw{margin-top:.5rem}.giving-withdraw summary{cursor:pointer;font-size:.87rem;color:var(--muted);padding:.26rem 0}
 .giving-admin,.giving-committee{padding:1rem}
 .giving-committee{scroll-margin-top:6rem;background:var(--tint)}
