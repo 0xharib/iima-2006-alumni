@@ -83,7 +83,7 @@ test('names cannot break out of the JSON block', async () => {
   w.sqlite.exec(`UPDATE roster SET name='</script><b>x' WHERE id=3`); await refreshGalaxy(w.env, {force: true});
   const html = await body(await w.page());
   assert.equal(html.split('</script>').length, html.split('<script').length);
-  assert.equal(data(html).slice.people.find(p => p.id === 3).name, '</script><b>x');
+  assert.equal(data(html).people.find(p => p.id === 3).name, '</script><b>x');
   assert.equal(embedJSON({a: '<&>\u2028'}), '{"a":"\\u003c\\u0026\\u003e\\u2028"}');
 });
 
@@ -122,13 +122,13 @@ test('shares are one-directional', async () => {
   const from2 = viewerSlice(snap, 2).people.find(p => p.id === 3).share;
   const from3 = viewerSlice(snap, 3).people.find(p => p.id === 2).share;
   assert.notEqual(from2, from3);
-  assert.equal(data(await body(await w.page('/galaxy?member=3'))).slice.center, 2);   // the query is ignored
+  assert.equal(data(await body(await w.page('/galaxy?member=3'))).spiral.center, 2);   // the query is ignored
 });
 
 test('tapping a person opens their galaxy: /galaxy/<id> is centred on them', async () => {
   const w = await world();
   const html = await body(await w.page('/galaxy/3'));
-  assert.equal(data(html).slice.center, 3);
+  assert.equal(data(html).spiral.center, 3);
   assert.equal(data(html).viewer, 2);
   assert.match(html, /Who did Third hang with\?/);
   assert.match(html, /href="\/galaxy"[^>]*>Back to your galaxy/);
@@ -139,7 +139,7 @@ test('tapping a person opens their galaxy: /galaxy/<id> is centred on them', asy
 test('your own galaxy has no back link, and /galaxy/<you> is your galaxy', async () => {
   const w = await world();
   assert.doesNotMatch(await body(await w.page()), /Back to your galaxy/);
-  assert.equal(data(await body(await w.page('/galaxy/2'))).slice.center, 2);
+  assert.equal(data(await body(await w.page('/galaxy/2'))).spiral.center, 2);
 });
 
 test('every row links to that person\'s galaxy; you appear as "You" with no catch-up form', async () => {
@@ -179,7 +179,7 @@ test('Sachin has a memorial mark, a link to his page and no catch-up form', asyn
   const li = html.match(/<li id="m6"[\s\S]*?<\/li>/)[0];
   assert.match(li, /href="\/remembering-sachin"/);
   assert.doesNotMatch(li, /action="\/meet"/);
-  assert.equal(data(html).slice.people.find(p => p.id === 6).memorial, true);
+  assert.equal(data(html).people.find(p => p.id === 6).memorial, true);
 });
 
 test('catch-up form posts to /meet with next=/galaxy#m<id>, and shows status once picked', async () => {
@@ -235,7 +235,5 @@ test('no gang names are shown anywhere: list, drawing data or zoom-out', async (
   const html = await body(await w.page());
   for (const g of snap.groups) assert.ok(!html.includes(g.name), 'shows ' + g.name);
   assert.doesNotMatch(html, /class="galaxy-group"/);
-  const d = data(html);
-  assert.ok(d.slice.groups.every(g => !('name' in g)));
-  assert.ok(d.batch.groups.every(g => !('name' in g)));
+  assert.doesNotMatch(html, /"groups"|"name":"G/);
 });

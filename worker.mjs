@@ -25,7 +25,7 @@ import { render, signIn, page, form, field, escape, whatsappRequirements, whatsa
 import { fonts } from './fonts.mjs';
 import { whatsappRoute } from './whatsapp.mjs';
 export { FaceContainer } from './faces.mjs';
-import { refreshGalaxy, galaxyMode, loadSnapshot, viewerSlice, batchSlice, sharedPhotos, galaxyCsv, hubCheck } from './galaxy.mjs';
+import { refreshGalaxy, galaxyMode, loadSnapshot, viewerSlice, sharedPhotos, galaxyCsv, hubCheck, spiralSlice, batchSpiral } from './galaxy.mjs';
 import { galaxyScript } from './galaxy-client.mjs';
 import { GALAXY_TITLE, galaxyPage, galaxyMissingPage, sharedPhotosPage, galaxyHomeCard, galaxyProfileStrip, galaxyAdmin } from './galaxy-view.mjs';
 import { SCAN_ALL_PEOPLE, faceAdminData, faceCron, faceRoute, faceSchema, forgetPostFaces, forgetTopicFaces, faceNudge, handleQueue, markRefs, photosOfYou, publishShadow, sweep } from './faces.mjs';
@@ -1211,8 +1211,8 @@ async function route(req, env, record, setViewer, ctx) {
   // "Who did I hang with?": your galaxy at /galaxy; tap anyone to open theirs at /galaxy/<id> and keep exploring.
   if ((path==='/galaxy' || path.startsWith('/galaxy/')) && !post) {
     if (!galaxyVisible()) return missing();
-    const m=path.match(/^\/galaxy(?:\/(\d{1,9}))?(?:\/with\/(\d{1,9}))?$/);
-    if (!m) return missing();
+    const m=path.match(/^\/galaxy(?:\/(\d{1,9}))?(?:\/with\/(\d{1,9}))?(\.json)?$/);
+    if (!m || (m[3] && (!m[1] || m[2]))) return missing();
     const person=async id=>one('SELECT r.id,r.name FROM roster r WHERE r.id=? AND NOT EXISTS(SELECT 1 FROM members m WHERE m.id=r.id AND m.suspended=1)',Number(id));
     const center=m[1]?await person(m[1]):{id:me,name:member.name};
     if (!center) return missing();
@@ -1223,11 +1223,17 @@ async function route(req, env, record, setViewer, ctx) {
       return show(own?'You and '+other.name:center.name+' and '+other.name,sharedPhotosPage(center,other,await sharedPhotos(db,center.id,other.id),me));
     }
     const snapshot=await loadSnapshot(env);
+    // Another galaxy, fetched lazily by the map when someone opens it.
+    if (m[3]) return snapshot?Response.json(spiralSlice(snapshot,center.id),{headers:{'Cache-Control':'private, max-age=60'}}):missing();
     const title=center.id===me?GALAXY_TITLE:'Who did '+(String(center.name||'').trim().split(/\s+/)[0]||'they')+' hang with?';
     if (!snapshot) return show(title,galaxyMissingPage());
     const meet=await meetSummary();
-    return show(title,galaxyPage({slice:viewerSlice(snapshot,center.id),batch:batchSlice(snapshot,center.id),viewer:me,centerName:center.name,
-      uploaded:u.searchParams.get('uploaded')==='1',catchupAvailable:!!meet.available,picked:new Set((meet.picked||[]).map(p=>Number(p.id)))}));
+    const picked=new Set((meet.picked||[]).map(p=>Number(p.id))), shape=batchSpiral(snapshot);
+    // The map: everyone once (names, portraits), the batch spiral, and the opened galaxy; other galaxies load lazily.
+    const map={viewer:me,spiral:spiralSlice(snapshot,center.id),batch:shape.positions,batchShape:{twist:shape.twist,spin:shape.spin,arms:shape.arms},
+      people:snapshot.people.map(p=>({id:p.id,name:p.name,portrait:p.portrait,memorial:!!p.memorial})),picked:[...picked],catchup:!!meet.available};
+    return show(title,galaxyPage({slice:viewerSlice(snapshot,center.id),map,viewer:me,centerName:center.name,
+      uploaded:u.searchParams.get('uploaded')==='1',catchupAvailable:!!meet.available,picked}));
   }
   if (path==='/photos-of-you' && !post) return await faceSchema(db)?show('Photos of you',page.photosOfYou(await photosOfYou(db,me),Math.max(0,Math.min(300,Number(u.searchParams.get('removed'))||0)),galaxyVisible())):missing();
   if (path==='/profile') {

@@ -227,6 +227,15 @@ Portraits use the existing 96 and 256 widths.
 - **Copy (Hari, 22:31):** human, no explanation of the scoring.
 - **No labels (Hari, 23:09–23:10):** gang names are not shown anywhere (they felt wrong), and the rings have no
   legend. Groups are still computed and still cluster people into arms; they are just never named on screen.
+- **A continuous spiral map (Hari, 23:22–23:34; replaces the rings and the page-per-person hops).** Every galaxy is
+  drawn as a spiral: distance from the core blends the running share (a big share opens a gap after it) with rank (the
+  tail spreads along the arms); arms wind tighter the more of the crowd sits in the top five; arms follow groups,
+  unnamed. The whole batch is a spiral too (most connected at the core). One map for the whole visit: drag, pinch or
+  scroll to zoom, double-tap to zoom in; tap selects (a card with share, photos together, catch-up, profile; their
+  closest five light up); "Open their galaxy" glides every star to its new place; a trail of faces, search, "Whole
+  batch". The page sends everyone once (names, portraits, batch spiral) plus the opened galaxy; other galaxies load
+  lazily from `/galaxy/<id>.json` (`spiralSlice` in galaxy.mjs). Names and photos appear as stars grow on screen. The
+  list under the map follows the galaxy on screen and stays the no-JavaScript and screen-reader version.
 - **Scoring is a softmax, and need not be symmetric** (see The score).
 - **Sachin is included, with a memorial mark.** He is a normal star in others' galaxies and in the zoom-out, with a
   small memorial mark. His panel links to `/remembering-sachin` and has no catch-up button. His homage page is

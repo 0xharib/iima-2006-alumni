@@ -58,8 +58,8 @@ function row(person, {viewer, center, own, centerName, catchupAvailable, picked}
     ${catchup}${low}</div></li>`;
 }
 
-// slice: viewerSlice(); batch: batchSlice(); viewer: the signed-in member; centerName: whose galaxy this is.
-export function galaxyPage({slice, batch, viewer, centerName = '', uploaded = false, now = Date.now(), catchupAvailable = false, picked = new Set()}) {
+// slice: viewerSlice() (the list); map: the spiral map's data (see worker.mjs); viewer: the signed-in member.
+export function galaxyPage({slice, map, viewer, centerName = '', uploaded = false, now = Date.now(), catchupAvailable = false, picked = new Set()}) {
   const own = slice.center === viewer, first = e(firstName(centerName));
   const others = slice.people.filter(p => p.id !== slice.center);
   const never = slice.neverCount > 0
@@ -74,10 +74,10 @@ export function galaxyPage({slice, batch, viewer, centerName = '', uploaded = fa
   ${uploaded ? `<p class="galaxy-banner" role="status">Got them. Give us till about ${nextUpdateLabel(now)} to spot everyone in there.</p>` : ''}
   ${slice.thin ? `<p class="galaxy-thin">The photos haven't caught up with ${own ? 'you' : first} yet.</p>` : ''}
   <figure class="galaxy-stage"></figure>
-  <div class="galaxy-actions"><button type="button" class="galaxy-zoom" data-galaxy-zoom hidden>Zoom out to the whole batch</button>${UPLOAD}</div>
-  ${never}
-  ${others.length ? `<h2 class="galaxy-list-title">The usual suspects</h2><ol class="galaxy-list">${others.map(p => row(p, ctx)).join('')}</ol>` : ''}
-  <script type="application/json" id="galaxy-data">${embedJSON({slice, batch, viewer})}</script>
+  <div class="galaxy-actions">${UPLOAD}</div>
+  <div data-galaxy-list>${never}
+  ${others.length ? `<h2 class="galaxy-list-title">The usual suspects</h2><ol class="galaxy-list">${others.map(p => row(p, ctx)).join('')}</ol>` : ''}</div>
+  <script type="application/json" id="galaxy-data">${embedJSON(map)}</script>
   <script src="/galaxy.js" defer></script>
 </section>`;
 }

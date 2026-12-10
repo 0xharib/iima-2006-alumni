@@ -40,21 +40,39 @@ test('the Home card and the profile strip are styled', () => {
   assert.match(galaxyCSS, /\.galaxy-strip ul\{/);
 });
 
-test('zoom-out dots are links, so keyboards can open a galaxy from there', () => {
-  assert.match(galaxyScript, /el\('a',\{href:urlFor\(p\.id\),'class':'galaxy-bdot-link'/);
-});
-
-test('Back pressed during a hop is not lost', () => {
-  assert.match(galaxyScript, /pending=/);
-  assert.match(galaxyScript, /if\(pending!==null\)/);
-});
-
-test('a hop that lands after Back was pressed is dropped, not pushed onto history', () => {
-  const landing = galaxyScript.slice(galaxyScript.indexOf("Promise.all([fetch(url"));
-  assert.ok(landing.indexOf('if(pending!==null){busy=false;afterHop();return;}') >= 0);
-  assert.ok(landing.indexOf('if(pending!==null){busy=false;afterHop();return;}') < landing.indexOf('history.pushState'));
-});
-
 test('the drawing labels no gangs', () => {
   assert.doesNotMatch(galaxyScript, /galaxy-arm|galaxy-bgroup|g\.name/);
+});
+
+test('the map loads other galaxies lazily and keeps every star between galaxies', () => {
+  assert.match(galaxyScript, /fetch\('\/galaxy\/'\+id\+'\.json'/);
+  assert.match(galaxyScript, /function animate\(/);
+});
+
+test('the map moves like a map: drag, wheel, pinch, double-tap, zoom buttons, search', () => {
+  for (const s of ["addEventListener('wheel'", "pinch", "addEventListener('dblclick'", "aria-label','Zoom in'", "Find a batchmate"]) assert.ok(galaxyScript.includes(s), s);
+});
+
+test('tapping selects; the card adds to the catch-up list without leaving the page', () => {
+  assert.match(galaxyScript, /fetch\('\/meet',\{method:'POST'/);
+  assert.match(galaxyScript, /Open their galaxy/);
+});
+
+test('only the latest navigation is drawn, so Back mid-load wins', () => {
+  assert.match(galaxyScript, /var mine=\+\+ticket/);
+  assert.match(galaxyScript, /if\(mine!==ticket\)return;/);
+});
+
+test('photos load only once a star is big enough on screen', () => {
+  assert.match(galaxyScript, /p\.portrait&&!n\.img&&n\.o>\.5&&size>9/);
+});
+
+test('a tap reaches the star: the map only captures the pointer once a drag starts', () => {
+  assert.doesNotMatch(galaxyScript, /pointerdown',function\(ev\)\{svg\.setPointerCapture/);
+  assert.match(galaxyScript, /moved=true;svg\.classList\.add\('dragging'\);try\{svg\.setPointerCapture/);
+});
+
+test('animation progress never goes below zero (a frame can be stamped before the animation started)', () => {
+  assert.doesNotMatch(galaxyScript, /var k=Math\.min\(1,\(now-t0\)\/ms\)/);
+  assert.equal((galaxyScript.match(/var k=Math\.max\(0,Math\.min\(1,\(now-t0\)\/ms\)\)/g) || []).length, 2);
 });

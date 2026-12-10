@@ -282,6 +282,8 @@ Design: `docs/superpowers/specs/2026-12-10-who-did-i-hang-with-design.md`.
   about 2 s when someone new appears or on the very first run; well inside the cron's limit. Pages reuse a parsed
   copy for up to a minute. Deleting the object is safe: the next run rebuilds it from scratch (the
   layout then starts fresh).
+- **Pages:** `/galaxy` (your galaxy), `/galaxy/<id>`, `/galaxy/<id>.json` (one galaxy's spiral, fetched by the map),
+  `/galaxy/<a>/with/<b>` (their photos together). All are signed-in only and hidden when `GALAXY` hides them.
 - **Admin:** `/admin/faces` has a "Who did I hang with?" section: when it was computed, people, pairs, groups,
   the softmax temperature, who appears in the most top-5 lists, the three N×N CSV downloads
   (`/admin/galaxy.csv?kind=photos|raw|share`) and "Recompute galaxy now".
