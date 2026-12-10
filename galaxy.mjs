@@ -46,8 +46,14 @@ export function affinityPairs(pairs, n) {
   return pairs.map(([i, j, photos, raw]) => [i, j, photos, raw / Math.sqrt(total[i] * total[j])]);
 }
 
+// Built once per pairs array (a snapshot's pairs live as long as the snapshot is cached), since every page view
+// asks for several people's neighbours.
+const neighbourCache = new WeakMap();
 function neighbours(pairs) {
-  const out = new Map();
+  let out = neighbourCache.get(pairs);
+  if (out) return out;
+  out = new Map();
+  neighbourCache.set(pairs, out);
   const add = (a, b, photos, raw) => { let l = out.get(a); if (!l) out.set(a, l = []); l.push({j: b, photos, raw}); };
   for (const [i, j, photos, raw] of pairs) { add(i, j, photos, raw); add(j, i, photos, raw); }
   return out;
@@ -346,7 +352,9 @@ export async function loadSnapshot(env) {
   if (!obj) return null;
   const etag = obj.etag || obj.httpEtag || null;
   if (etag && memo?.etag === etag) return memo.data;
-  const data = JSON.parse(await new Response(obj.body).text());
+  let data;
+  try { data = JSON.parse(await new Response(obj.body).text()); }
+  catch { console.error('galaxy snapshot unreadable; treating it as missing'); return null; }   // the next refresh replaces it
   if (data?.version !== SNAPSHOT_VERSION) return null;
   if (etag) memo = {etag, data};
   return data;
@@ -401,7 +409,12 @@ export async function refreshGalaxy(env, {force = false, now = Date.now()} = {})
 
 // ---- Slices for the page: only what one viewer may see -----------------------------------------------------------
 
-const ranked = snapshot => snapshot.input === 'affinity' ? affinityPairs(snapshot.pairs, snapshot.people.length) : snapshot.pairs;
+const rankedCache = new WeakMap();
+const ranked = snapshot => {
+  if (snapshot.input !== 'affinity') return snapshot.pairs;
+  if (!rankedCache.has(snapshot)) rankedCache.set(snapshot, affinityPairs(snapshot.pairs, snapshot.people.length));
+  return rankedCache.get(snapshot);
+};
 
 // Ring for a 1-based rank: 0 inner circle, 1 your gang, 2 familiar faces, 3 further out.
 // Smallest distance between two star centres in a ring (unit square), so portraits never overlap.

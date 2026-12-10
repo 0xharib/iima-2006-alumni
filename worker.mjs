@@ -60,7 +60,9 @@ const redirect = (url, headers = {}) => new Response(null, {status:303, headers:
 const missing = () => new Response('Page unavailable', {status:404});
 const invalid = message => new Response(message, {status:400});
 const json = (data,status=200) => Response.json(data,{status});
-const destination = value => /^\/(?![\/\\])[^\r\n\\]*$/.test(String(value)) ? String(value) : '/';
+// Same-site paths only. Control characters are refused too: browsers drop tabs from URLs, so "/\t/evil.example"
+// would otherwise become "//evil.example".
+const destination = value => /^\/(?![\/\\])[^\x00-\x1f\x7f\\]*$/.test(String(value)) ? String(value) : '/';
 // A same-site path to return to after posting, or '' (never an external, protocol-relative or overlong address).
 const returnTo = value => { const v=String(value??''); return v.length && v.length<=300 && destination(v)===v ? v : ''; };
 const uploadedAt = path => { const [base,hash='']=path.split(/(?=#)/); return base+(base.includes('?')?'&':'?')+'uploaded=1'+hash; };

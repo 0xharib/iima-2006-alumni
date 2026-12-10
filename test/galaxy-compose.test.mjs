@@ -20,7 +20,7 @@ test('compose form carries next', async () => {
 
 test('an unsafe next never reaches the form', async () => {
   const w = await world();
-  for (const next of ['https://evil.test', '//evil.test', '/\\evil.test'])
+  for (const next of ['https://evil.test', '//evil.test', '/\\evil.test', '/\t/evil.test'])
     assert.doesNotMatch(await body(await w.call('/compose?next=' + encodeURIComponent(next), w.c)), /name="next"/);
 });
 
@@ -46,7 +46,7 @@ test('the JSON response url honours next', async () => {
 test('external, protocol-relative or overlong next is ignored', async () => {
   const w = await world();
   let n = 10;
-  for (const next of ['https://evil.test', '//evil.test', '/' + 'a'.repeat(400)]) {
+  for (const next of ['https://evil.test', '//evil.test', '/' + 'a'.repeat(400), '/\t/evil.test', '/\u0000/x', '/%09/ok-but-tab-free', '/\u007f/x'].filter(v => !v.startsWith('/%09'))) {
     const r = await w.post({next, n: ++n});
     assert.equal(r.headers.get('Location'), '/posts/' + uuid(n), next.slice(0, 20));
   }
@@ -56,4 +56,15 @@ test('without next, behaviour is unchanged', async () => {
   const w = await world();
   const r = await w.post({n: 20});
   assert.equal(r.headers.get('Location'), '/posts/' + uuid(20));
+});
+
+test('"Not me" never redirects off the site through a tab in next', async () => {
+  const w = await world();
+  w.env.FACE_TAGGING = 'on';
+  w.sqlite.exec(`INSERT INTO posts(id,author,body,created) VALUES('nm',1,'x',1);
+    INSERT INTO uploads VALUES('nmu',1,'social/nmu','image/jpeg','h','', 'nm',1);
+    INSERT INTO photo_tags(post,media,kind,target,origin) VALUES('nm','post/nmu','person','2','auto')`);
+  const r = await w.call('/faces/not-me', w.c, {media: 'post/nmu', next: '/\t/evil.test'});
+  assert.equal(r.status, 303);
+  assert.equal(r.headers.get('Location'), '/');
 });

@@ -88,3 +88,19 @@ test('the cron refreshes the galaxy even when face tagging is off', async () => 
   await worker.scheduled({}, w.env);
   assert.ok(w.objects.has(SNAPSHOT_KEY));
 });
+
+test('a corrupt snapshot is treated as missing and the next refresh replaces it', async () => {
+  const w = galaxyWorld(); w.shot(1, 2);
+  w.objects.set(SNAPSHOT_KEY, '{not json');
+  assert.equal(await loadSnapshot(w.env), null);
+  const logged = console.error; console.error = () => {};
+  try { assert.equal(await refreshGalaxy(w.env), 'written'); } finally { console.error = logged; }
+  assert.equal((await loadSnapshot(w.env)).version, 1);
+});
+
+test('a corrupt snapshot does not break the galaxy page', async () => {
+  const w = galaxyWorld(); w.shot(1, 2);
+  w.objects.set(SNAPSHOT_KEY, '{not json');
+  const r = await w.call('/galaxy', await w.session(2, 'ab02'));
+  assert.equal(r.status, 200);
+});

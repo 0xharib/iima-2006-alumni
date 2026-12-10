@@ -452,7 +452,7 @@ export async function forgetTopicFaces(db, topic) {
 
 // ---------- reference faces ----------
 
-const safeNext = value => /^\/(?![\/\\])[^\r\n\\]*$/.test(String(value || '')) ? String(value) : '/';
+const safeNext = value => /^\/(?![\/\\])[^\x00-\x1f\x7f\\]*$/.test(String(value || '')) ? String(value) : '/';
 const see = url => new Response(null, {status: 303, headers: {Location: url}});
 const missingPage = () => new Response('Page unavailable', {status: 404});
 const eligible = async (env, member) => !!await first(env.DB, `SELECT 1 AS ok WHERE ${ELIGIBLE('?', await wide2006(env))}`, member);
