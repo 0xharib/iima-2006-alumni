@@ -34,3 +34,8 @@ test('exploring: stars open that person\'s galaxy in place, and back/forward wor
   assert.match(galaxyScript, /data-galaxy-open/);
   assert.match(galaxyScript, /'\/galaxy\/'\+/);
 });
+
+test('the Home card and the profile strip are styled', () => {
+  assert.match(galaxyCSS, /\.galaxy-home\{/);
+  assert.match(galaxyCSS, /\.galaxy-strip ul\{/);
+});
