@@ -25,6 +25,9 @@ import { render, signIn, page, form, field, escape, whatsappRequirements, whatsa
 import { fonts } from './fonts.mjs';
 import { whatsappRoute } from './whatsapp.mjs';
 export { FaceContainer } from './faces.mjs';
+import { refreshGalaxy, galaxyMode, loadSnapshot, viewerSlice, batchSlice, sharedPhotos, galaxyCsv, hubCheck } from './galaxy.mjs';
+import { galaxyScript } from './galaxy-client.mjs';
+import { GALAXY_TITLE, galaxyPage, galaxyMissingPage, sharedPhotosPage, galaxyHomeCard, galaxyProfileStrip, galaxyAdmin } from './galaxy-view.mjs';
 import { SCAN_ALL_PEOPLE, faceAdminData, faceCron, faceRoute, faceSchema, forgetPostFaces, forgetTopicFaces, faceNudge, handleQueue, markRefs, photosOfYou, publishShadow, sweep } from './faces.mjs';
 import { completedProfilesCTE } from './completion.mjs';
 import { iimagesSchema, setYearbookHidden, yearbookEntry, yearbookPhotoKey } from './iimages2006.mjs';
@@ -57,7 +60,12 @@ const redirect = (url, headers = {}) => new Response(null, {status:303, headers:
 const missing = () => new Response('Page unavailable', {status:404});
 const invalid = message => new Response(message, {status:400});
 const json = (data,status=200) => Response.json(data,{status});
-const destination = value => /^\/(?![\/\\])[^\r\n\\]*$/.test(String(value)) ? String(value) : '/';
+// Same-site paths only. Control characters are refused too: browsers drop tabs from URLs, so "/\t/evil.example"
+// would otherwise become "//evil.example".
+const destination = value => /^\/(?![\/\\])[^\x00-\x1f\x7f\\]*$/.test(String(value)) ? String(value) : '/';
+// A same-site path to return to after posting, or '' (never an external, protocol-relative or overlong address).
+const returnTo = value => { const v=String(value??''); return v.length && v.length<=300 && destination(v)===v ? v : ''; };
+const uploadedAt = path => { const [base,hash='']=path.split(/(?=#)/); return base+(base.includes('?')?'&':'?')+'uploaded=1'+hash; };
 const str = (data, key, limit = 4000) => String(data.get(key) ?? '').trim().slice(0,limit);
 const profileKeys = ['life','city','company','education','dorm','family','nickname','interests','outsideWork','moment','firstDayAdvice','reunionStory','anythingElse','extra','prompt','printName'];
 const attendanceNames = {attending:'Attending',declined:'Not attending',unknown:''};
@@ -74,7 +82,8 @@ function photosForTags(links) {
 
 export default {
   queue: (batch, env) => handleQueue(batch, env),
-  scheduled: (event, env) => faceCron(env),
+  // The galaxy refresh runs even when face tagging fails or is off: manual tags change it too.
+  scheduled: async (event, env) => { try { await faceCron(env); } finally { await refreshGalaxy(env); } },
   async fetch(request, env, ctx) {
     try {
       const path=new URL(request.url).pathname;
@@ -95,7 +104,7 @@ export default {
         const html = (await response.text()).replace('<html lang="en" data-theme="dark"','<html lang="en" data-theme="light"');
         response = new Response(html,{status:response.status,headers:response.headers});
       }
-      const acceptedPage=/^\/(?:$|signin$|memories$|people(?:\/\d+)?$|reunion$|gallery$|photos-of-you$|topics(?:\/[\w-]+)?$|posts\/[\w-]+$|notifications$|compose$|wa\/(?:batch)?$)/;
+      const acceptedPage=/^\/(?:$|signin$|memories$|people(?:\/\d+)?$|reunion$|gallery$|photos-of-you$|galaxy(?:\/\d+)?$|topics(?:\/[\w-]+)?$|posts\/[\w-]+$|notifications$|compose$|wa\/(?:batch)?$)/;
       const automated=/bot|crawler|spider|preview|whatsapp|facebookexternalhit/i.test(request.headers.get('User-Agent')||'');
       const intent=(request.headers.get('Sec-Purpose')||'')+' '+(request.headers.get('Purpose')||'');
       if(request.method==='GET' && response.ok && acceptedPage.test(path) &&
@@ -158,6 +167,8 @@ async function route(req, env, record, setViewer, ctx) {
   if(path==='/tnite/organizer-search.js'&&!post)return new Response(organizerSearchJS,{headers:{
     'Content-Type':'application/javascript; charset=utf-8','Cache-Control':'public, max-age=86400'
   }});
+  if (path==='/galaxy.js' && !post) return new Response(galaxyScript,{
+    headers:{'Content-Type':'application/javascript; charset=utf-8','Cache-Control':'public, max-age=300'}});
   if (path==='/social.js' && !post) return new Response(page.socialScript,{
     headers:{'Content-Type':'application/javascript; charset=utf-8','Cache-Control':'public, max-age=300'}});
   if (path==='/theme' && post) {
@@ -214,8 +225,15 @@ async function route(req, env, record, setViewer, ctx) {
     const live=publishedTnite(state);
     return {lsd:!!literary,tnite:!!(state?.can_review||(live&&live.listed!==false)),
       tniteHome:!!(state?.can_review||(live&&live.homeBanner!==false)),
-      fundraising:fundraisingListed};
+      fundraising:fundraisingListed,galaxy:galaxyVisible()};
   });
+  // "Who did I hang with?" is shown to everyone when GALAXY=on, to admins only when GALAXY=admin.
+  const galaxyVisible=()=>{const mode=galaxyMode(env);return mode==='on'||(mode==='admin'&&member?.role==='admin');};
+  const mySlice=async()=>{
+    if(!galaxyVisible())return null;
+    try{const snapshot=await loadSnapshot(env);return snapshot?viewerSlice(snapshot,member.id):null;}
+    catch(error){console.error('galaxy slice',error?.message);return null;}
+  };
   // Page chrome (header avatar and unread count) is loaded only when an HTML page is rendered for a
   // signed-in GET. JSON panels, fragments and action endpoints never pay for it.
   const shareFor=async target=>{
@@ -1015,7 +1033,7 @@ async function route(req, env, record, setViewer, ctx) {
   }
   if (path==='/') {
     const [{rows,next},meet,unlock,fresh,features] = await Promise.all([feed(9),meetSummary(),whatsappCompletion(),freshProfiles(),loadFeatureNav()]);
-    return renderPage('Kal • Aaj • Aur Kal',page.home(rows,next,id(),me,meet,unlock,fresh,await faceNudge(env,me),!!await one("SELECT id FROM roster WHERE lower(trim(name))='sachin kumar suman'"),features.tniteHome?teaser():'',features.lsd?literaryTeaser():'',features.fundraising?fundraisingTeaser():''),member,{home:true,active:'/'});
+    return renderPage('Kal • Aaj • Aur Kal',page.home(rows,next,id(),me,meet,unlock,fresh,await faceNudge(env,me),!!await one("SELECT id FROM roster WHERE lower(trim(name))='sachin kumar suman'"),features.tniteHome?teaser():'',features.lsd?literaryTeaser():'',features.fundraising?fundraisingTeaser():'',galaxyHomeCard(await mySlice())),member,{home:true,active:'/'});
   }
   if (tnEnabled && path==='/admin/reunion-performances' && !post) {
     const lead=await leadSection();
@@ -1187,10 +1205,31 @@ async function route(req, env, record, setViewer, ctx) {
       if (field.field==='section' && field.source==='selected_enrichment' && section) continue;
       details[field.field]=field.value;
     }
-    return renderPage(row.name,page.person({...row,literary:literaryProfile(literary),lifeGenerated:!!String(details.life||'').trim()&&selected.filter(item=>item.field==='life').at(-1)?.source==='selected_enrichment',linkedin:imported['LinkedIn URL'],profileLinks:imported['Profile links']},attendanceNames[key===me?row.own_attendance:row.status],details,photos,stories,me,pilot,id(),Object.fromEntries(profilePhotos.map(photo=>[photo.slot,photo])),meet,key===me&&await faceSchema(db),yearbook,admin),member,{home:true,active:'/people'});
+    return renderPage(row.name,page.person({...row,literary:literaryProfile(literary),lifeGenerated:!!String(details.life||'').trim()&&selected.filter(item=>item.field==='life').at(-1)?.source==='selected_enrichment',linkedin:imported['LinkedIn URL'],profileLinks:imported['Profile links']},attendanceNames[key===me?row.own_attendance:row.status],details,photos,stories,me,pilot,id(),Object.fromEntries(profilePhotos.map(photo=>[photo.slot,photo])),meet,key===me&&await faceSchema(db),yearbook,admin,key===me?galaxyProfileStrip(await mySlice()):''),member,{home:true,active:'/people'});
   }
 
-  if (path==='/photos-of-you' && !post) return await faceSchema(db)?show('Photos of you',page.photosOfYou(await photosOfYou(db,me),Math.max(0,Math.min(300,Number(u.searchParams.get('removed'))||0)))):missing();
+  // "Who did I hang with?": your galaxy at /galaxy; tap anyone to open theirs at /galaxy/<id> and keep exploring.
+  if ((path==='/galaxy' || path.startsWith('/galaxy/')) && !post) {
+    if (!galaxyVisible()) return missing();
+    const m=path.match(/^\/galaxy(?:\/(\d{1,9}))?(?:\/with\/(\d{1,9}))?$/);
+    if (!m) return missing();
+    const person=async id=>one('SELECT r.id,r.name FROM roster r WHERE r.id=? AND NOT EXISTS(SELECT 1 FROM members m WHERE m.id=r.id AND m.suspended=1)',Number(id));
+    const center=m[1]?await person(m[1]):{id:me,name:member.name};
+    if (!center) return missing();
+    if (m[2]) {
+      const other=await person(m[2]);
+      if (!other || other.id===center.id) return missing();
+      const own=center.id===me;
+      return show(own?'You and '+other.name:center.name+' and '+other.name,sharedPhotosPage(center,other,await sharedPhotos(db,center.id,other.id),me));
+    }
+    const snapshot=await loadSnapshot(env);
+    const title=center.id===me?GALAXY_TITLE:'Who did '+(String(center.name||'').trim().split(/\s+/)[0]||'they')+' hang with?';
+    if (!snapshot) return show(title,galaxyMissingPage());
+    const meet=await meetSummary();
+    return show(title,galaxyPage({slice:viewerSlice(snapshot,center.id),batch:batchSlice(snapshot,center.id),viewer:me,centerName:center.name,
+      uploaded:u.searchParams.get('uploaded')==='1',catchupAvailable:!!meet.available,picked:new Set((meet.picked||[]).map(p=>Number(p.id)))}));
+  }
+  if (path==='/photos-of-you' && !post) return await faceSchema(db)?show('Photos of you',page.photosOfYou(await photosOfYou(db,me),Math.max(0,Math.min(300,Number(u.searchParams.get('removed'))||0)),galaxyVisible())):missing();
   if (path==='/profile') {
     if (!post) {
       const [roster,fields,photos,checks,currentPortrait]=await Promise.all([
@@ -1371,7 +1410,7 @@ async function route(req, env, record, setViewer, ctx) {
       return show('Share a memory',page.compose(id(),[
         ...(personRow?[{value:'person:'+subject,label:personRow.name}]:[]),
         ...(topicRow?[{value:'topic:'+topic,label:topicRow.title}]:[])
-      ]));
+      ],returnTo(u.searchParams.get('next'))));
     }
     if (!await limit('post:'+me,10,20)) return invalid('Please wait before posting again.');
     if (Number(req.headers.get('Content-Length'))>96*1024*1024) return invalid('Photos are too large.');
@@ -1384,7 +1423,9 @@ async function route(req, env, record, setViewer, ctx) {
     if (photoCount>300 || new Set(staged).size!==staged.length || staged.some(photo=>! /^[a-f0-9-]{36}$/.test(photo))) return invalid('Choose up to 300 distinct photos.');
     if (photoCount>1 && !title) return invalid('Give your album a title.');
     const wantsJson=req.headers.get('Accept')==='application/json';
-    const success=async()=>wantsJson?json({html:page.memoryCards(await posts('p.id=?',[key],1)),url:'/posts/'+key}):redirect('/posts/'+key);
+    // From "Who did I hang with?" (next=/galaxy…): go back there, marked uploaded=1; otherwise to the new memory.
+    const back=returnTo(str(f,'next',301)), done=back?uploadedAt(back):'/posts/'+key;
+    const success=async()=>wantsJson?json({html:page.memoryCards(await posts('p.id=?',[key],1)),url:done}):redirect(done);
     const original = await one('SELECT author FROM posts WHERE id=?',key);
     if (original) return original.author===me ? success() : missing();
     const selections=[...new Set(f.getAll('about').map(String))];
@@ -1811,9 +1852,22 @@ async function route(req, env, record, setViewer, ctx) {
       ...row,saved:!!details,missing:missingReunionDetails(reunionValues(row,parse(details)))
     }))));
   }
+  if (path==='/admin/galaxy.csv' && !post && admin) {
+    const kind=u.searchParams.get('kind');
+    if (!['photos','raw','share'].includes(kind)) return invalid('Choose photos, raw or share.');
+    const snapshot=await loadSnapshot(env);
+    if (!snapshot) return invalid('No galaxy computed yet.');
+    return new Response(galaxyCsv(snapshot,kind),{headers:{'Content-Type':'text/csv; charset=utf-8',
+      'Content-Disposition':`attachment; filename="galaxy-${kind}.csv"`,'Cache-Control':'private, no-store'}});
+  }
   if (path==='/admin/faces' && admin) {
-    if (!post) return show('Face tagging',page.adminFaces(await faceAdminData(env),Number(u.searchParams.get('queued'))||0,u.searchParams.has('published')?Number(u.searchParams.get('published')):NaN));
+    if (!post) {
+      const snapshot=await loadSnapshot(env).catch(()=>null);
+      return show('Face tagging',page.adminFaces(await faceAdminData(env),Number(u.searchParams.get('queued'))||0,u.searchParams.has('published')?Number(u.searchParams.get('published')):NaN)
+        +galaxyAdmin({mode:galaxyMode(env),snapshot,hubs:snapshot?hubCheck(snapshot):[],result:u.searchParams.get('galaxy')||''}));
+    }
     const action=str(await data(),'action',20);
+    if (action==='galaxy-refresh') return redirect('/admin/faces?galaxy='+await refreshGalaxy(env,{force:true}));
     if (action==='scan-all') return redirect('/admin/faces?queued='+await sweep(env,5000,SCAN_ALL_PEOPLE));
     if (action==='publish') {
       const published=await publishShadow(env);
