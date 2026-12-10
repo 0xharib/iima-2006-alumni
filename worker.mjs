@@ -61,6 +61,9 @@ const missing = () => new Response('Page unavailable', {status:404});
 const invalid = message => new Response(message, {status:400});
 const json = (data,status=200) => Response.json(data,{status});
 const destination = value => /^\/(?![\/\\])[^\r\n\\]*$/.test(String(value)) ? String(value) : '/';
+// A same-site path to return to after posting, or '' (never an external, protocol-relative or overlong address).
+const returnTo = value => { const v=String(value??''); return v.length && v.length<=300 && destination(v)===v ? v : ''; };
+const uploadedAt = path => { const [base,hash='']=path.split(/(?=#)/); return base+(base.includes('?')?'&':'?')+'uploaded=1'+hash; };
 const str = (data, key, limit = 4000) => String(data.get(key) ?? '').trim().slice(0,limit);
 const profileKeys = ['life','city','company','education','dorm','family','nickname','interests','outsideWork','moment','firstDayAdvice','reunionStory','anythingElse','extra','prompt','printName'];
 const attendanceNames = {attending:'Attending',declined:'Not attending',unknown:''};
@@ -1394,7 +1397,7 @@ async function route(req, env, record, setViewer, ctx) {
       return show('Share a memory',page.compose(id(),[
         ...(personRow?[{value:'person:'+subject,label:personRow.name}]:[]),
         ...(topicRow?[{value:'topic:'+topic,label:topicRow.title}]:[])
-      ]));
+      ],returnTo(u.searchParams.get('next'))));
     }
     if (!await limit('post:'+me,10,20)) return invalid('Please wait before posting again.');
     if (Number(req.headers.get('Content-Length'))>96*1024*1024) return invalid('Photos are too large.');
@@ -1407,7 +1410,9 @@ async function route(req, env, record, setViewer, ctx) {
     if (photoCount>300 || new Set(staged).size!==staged.length || staged.some(photo=>! /^[a-f0-9-]{36}$/.test(photo))) return invalid('Choose up to 300 distinct photos.');
     if (photoCount>1 && !title) return invalid('Give your album a title.');
     const wantsJson=req.headers.get('Accept')==='application/json';
-    const success=async()=>wantsJson?json({html:page.memoryCards(await posts('p.id=?',[key],1)),url:'/posts/'+key}):redirect('/posts/'+key);
+    // From "Who did I hang with?" (next=/galaxy…): go back there, marked uploaded=1; otherwise to the new memory.
+    const back=returnTo(str(f,'next',301)), done=back?uploadedAt(back):'/posts/'+key;
+    const success=async()=>wantsJson?json({html:page.memoryCards(await posts('p.id=?',[key],1)),url:done}):redirect(done);
     const original = await one('SELECT author FROM posts WHERE id=?',key);
     if (original) return original.author===me ? success() : missing();
     const selections=[...new Set(f.getAll('about').map(String))];

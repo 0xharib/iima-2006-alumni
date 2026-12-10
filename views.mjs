@@ -613,9 +613,9 @@ export const page={
   topics(rows,q){return `<form method="get">${input('q','Find a memory topic',q)}<button>Search</button></form><p>${link('/compose','Create a topic and add a memory')}</p>`+list(rows.map(r=>link('/topics/'+r.id,r.title)+' '+badge(r.kind)),'No topics yet.');},
   topic(row,rows){return `${badge(row.kind)}<p>${link('/compose?topic='+row.id,'Add your memory')}</p>${memoryBatch(rows)}${memoryDialog()}${report('topic',row.id)}`;},
   composeDialog(key,selected=[]){return `<dialog class="memory-dialog compose-dialog" aria-label="Add a memory">${icon('close','Close','data-close')}<h2>Add a memory</h2>${page.compose(key,selected)}</dialog>`;},
-  compose(key,selected=[]){
+  compose(key,selected=[],next=''){
     const chip = ({value,label}) => `<span class="topic-chip">${field('about',value)}<span>${value.startsWith('person:')?'@':'#'}${e(label)}</span><button type="button" data-remove-topic aria-label="Remove ${e(label)}">×</button></span>`;
-    return form('/compose',field('id',key)+area('body','What do you remember?','','maxlength="4000" placeholder="Share a story or add a caption…"')+
+    return form('/compose',field('id',key)+(next?field('next',next):'')+area('body','What do you remember?','','maxlength="4000" placeholder="Share a story or add a caption…"')+
       `<label class="memory-file-picker">Add photos<input type="file" name="images" accept="image/jpeg,image/png" multiple></label>
       <div data-album-title hidden>${input('title','Album title','','maxlength="120"')}</div>
       <p data-cover-hint hidden>Tap a thumbnail to choose the album cover.</p>
