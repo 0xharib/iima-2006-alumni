@@ -55,7 +55,7 @@ export function fundraisingPage({totals,own,admin,notice,noticeCause,adminRows=[
       <figcaption><strong>Meet Jimmy Joy.</strong> When his hind legs could no longer support him, the team made him a small cart so he could run again. <a class="giving-source" target="_blank" rel="noopener noreferrer" href="https://sharanyaearth.org/jimmy-joy/">Read his story</a>. <small>Photo: Sharanya Earth Foundation</small></figcaption>
     </figure>
     <a class="giving-source" target="_blank" rel="noopener noreferrer" href="https://sharanyaearth.org/about/">Explore Sharanya’s work</a>`}
-    </div>${pledgeForm(c,own[c.id],noticeCause===c.id&&Object.hasOwn(alerts,notice)?(c.id==='sharanya'&&notice==='saved'?'Thank you for pledging to Sharanya Earth Foundation. <a class="giving-source" href="https://sharanyaearth.org/join-us/" target="_blank" rel="noopener noreferrer">Complete your donation on Sharanya’s website</a>.':alerts[notice]):null)}</div></section>`).join('')}
+    </div>${pledgeForm(c,own[c.id],noticeCause===c.id&&Object.hasOwn(alerts,notice)?(c.id==='sharanya'&&notice==='saved'?'Thank you for pledging to Sharanya Earth Foundation. <a class="cta giving-donate-confirm" href="https://sharanyaearth.org/join-us/" target="_blank" rel="noopener noreferrer">Complete donation</a>':alerts[notice]):null)}</div></section>`).join('')}
     ${admin?fundraisingAdminPanel(adminRows,adminNotice,true):''}</div>`;
 }
 export function fundraisingAdminPage(rows,notice){
@@ -197,6 +197,9 @@ export const fundraisingCSS=`
 .giving-admin ul{margin:.7rem 0 0;padding:0;list-style:none}.giving-admin li{border-top:1px solid var(--line);padding:.7rem 0;display:grid;grid-template-columns:1.15fr 1fr minmax(125px,auto);gap:.45rem;align-items:start;overflow-wrap:anywhere}
 .giving-admin li span{display:block;color:var(--muted);font-size:.83rem}.giving-admin li form{margin-top:.25rem}
 .giving-notice{padding:.72rem .8rem;margin:.35rem 0 .75rem;background:var(--paper);border:1px solid var(--brick);border-radius:8px}
+.giving-notice .giving-donate-confirm{display:flex;width:fit-content;max-width:100%;box-sizing:border-box;min-height:44px;align-items:center;justify-content:center;margin:.65rem 0 0;padding:.5rem .9rem;background:var(--brick);color:var(--on-brick);border-radius:8px;text-decoration:none;text-align:center}
+.giving-notice .giving-donate-confirm:hover{background:var(--brick-deep);color:var(--on-brick)}
+.giving-notice .giving-donate-confirm:focus-visible{outline:2px solid var(--brick);outline-offset:3px}
 .giving-teaser{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:.65rem 1rem;border:1px solid var(--line);border-inline-start:4px solid var(--brick-fired);border-radius:16px;background:linear-gradient(110deg,var(--brick-wash),var(--paper) 75%);padding:clamp(.85rem,3vw,1.45rem);margin:1rem 0;color:var(--ink)}
 .giving-teaser:hover{border-color:var(--brick);color:var(--ink)}.giving-teaser p,.giving-teaser h2{margin:.15rem 0}.giving-teaser p{line-height:1.4}.giving-teaser h2{font:650 clamp(1.35rem,4vw,2rem)/1.08 var(--serif)}
 .giving-teaser-cta{justify-self:start;border-radius:999px;padding:.43rem .85rem;background:var(--brick);color:var(--on-brick);font-size:.89rem;font-weight:700;white-space:nowrap}
