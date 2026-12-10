@@ -81,3 +81,9 @@ test('recompute button forces a write and reports it', async () => {
   assert.equal(r.headers.get('Location'), '/admin/faces?galaxy=written');
   assert.match(await body(await w.call('/admin/faces?galaxy=written', w.c1)), /Galaxy recomputed\./);
 });
+
+test('names starting with a tab or carriage return are neutralised too', async () => {
+  const w = await world();
+  w.sqlite.exec(`UPDATE roster SET name=char(9)||'=1+1' WHERE id=3`); await refreshGalaxy(w.env, {force: true});
+  assert.match(galaxyCsv(await loadSnapshot(w.env), 'photos'), /"'\t=1\+1"/);
+});

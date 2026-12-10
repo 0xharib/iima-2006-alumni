@@ -278,7 +278,9 @@ Design: `docs/superpowers/specs/2026-12-10-who-did-i-hang-with-design.md`.
   Cloudflare dashboard; `keep_vars = true` keeps it across deploys. No migration and no new binding.
 - **Data:** one JSON object in R2 (`MEDIA`) at `galaxy/current.json`, rebuilt by the cron (`*/15`) and by the face
   run's finish job, only when tags, people or portraits changed and the last save is at least 4 minutes old. At
-  most 192 writes a day; no D1 writes. Deleting the object is safe: the next run rebuilds it from scratch (the
+  most 192 writes a day; no D1 writes. CPU per changed run (about 280 people): roughly 0.3 s when only tags changed,
+  about 2 s when someone new appears or on the very first run; well inside the cron's limit. Pages reuse a parsed
+  copy for up to a minute. Deleting the object is safe: the next run rebuilds it from scratch (the
   layout then starts fresh).
 - **Admin:** `/admin/faces` has a "Who did I hang with?" section: when it was computed, people, pairs, groups,
   the softmax temperature, who appears in the most top-5 lists, the three N×N CSV downloads

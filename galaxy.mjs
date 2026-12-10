@@ -204,8 +204,9 @@ export function layoutGalaxy(allIds, pairs, previous) {
   }
   // Someone already on the map moves at most ~0.03 per run: the galaxy drifts, it never jumps. Newcomers (and
   // everyone on the first run) move freely.
-  const settle = known ? 0.03 : 0.1, drift = 0.0002;
-  const steps = 300;
+  // With nobody new, everyone is already near rest: 50 steps with the same total movement cap do the job of 300.
+  const steps = known === n ? 50 : 300;
+  const settle = known ? 0.03 : 0.1, drift = 0.06 / steps;
   const dx = new Float64Array(n), dy = new Float64Array(n);
   for (let step = 0; step < steps; step++) {
     const cool = 1.02 - step / steps;
@@ -345,18 +346,23 @@ async function portraits(env) {
 const sha256 = async text => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))]
   .map(b => b.toString(16).padStart(2, '0')).join('');
 
-let memo = null;   // {etag, data}: the parsed snapshot, reused while R2 still has the same object
+// Parsed snapshots, per R2 bucket: page views reuse one for SNAPSHOT_TTL_MS instead of reading storage each time
+// (and skip re-parsing while R2 still holds the same object). A refresh always reads storage (fresh: true).
+const SNAPSHOT_TTL_MS = 60 * 1000;
+const memos = new WeakMap();   // MEDIA binding -> {etag, data, at}
 
-export async function loadSnapshot(env) {
+export async function loadSnapshot(env, {now = Date.now(), fresh = false} = {}) {
+  const memo = memos.get(env.MEDIA);
+  if (!fresh && memo && now - memo.at < SNAPSHOT_TTL_MS) return memo.data;
   const obj = await env.MEDIA.get(SNAPSHOT_KEY);
-  if (!obj) return null;
+  if (!obj) { memos.delete(env.MEDIA); return null; }
   const etag = obj.etag || obj.httpEtag || null;
-  if (etag && memo?.etag === etag) return memo.data;
+  if (etag && memo?.etag === etag) { memo.at = now; return memo.data; }
   let data;
   try { data = JSON.parse(await new Response(obj.body).text()); }
   catch { console.error('galaxy snapshot unreadable; treating it as missing'); return null; }   // the next refresh replaces it
   if (data?.version !== SNAPSHOT_VERSION) return null;
-  if (etag) memo = {etag, data};
+  memos.set(env.MEDIA, {etag, data, at: now});
   return data;
 }
 
@@ -364,7 +370,7 @@ export async function refreshGalaxy(env, {force = false, now = Date.now()} = {})
   if (galaxyMode(env) === 'off') return 'off';
   try {
     const db = env.DB;
-    const previous = await loadSnapshot(env);
+    const previous = await loadSnapshot(env, {fresh: true, now});
     if (!force && previous && now - previous.computed_at < MIN_GAP_MS) return 'recent';
     const [people, membership, faces] = await Promise.all([galaxyPeople(db), photoMembership(db), portraits(env)]);
     const fingerprint = await sha256([SNAPSHOT_VERSION, GALAXY_INPUT,
@@ -399,7 +405,7 @@ export async function refreshGalaxy(env, {force = false, now = Date.now()} = {})
       people: people.map(p => ({...p, photos: photos.get(p.id) || 0, portrait: faces.get(p.id) || null})),
       pairs: pairs.map(([i, j, n, r]) => [i, j, n, Math.round(r * 1e6) / 1e6]), layout, groups};
     await env.MEDIA.put(SNAPSHOT_KEY, JSON.stringify(snapshot), {httpMetadata: {contentType: 'application/json'}});
-    memo = null;
+    memos.set(env.MEDIA, {etag: null, data: snapshot, at: now});
     return 'written';
   } catch (error) {
     console.error('galaxy refresh', error?.message);
@@ -535,7 +541,7 @@ export function hubCheck(snapshot) {
 }
 
 // The N×N table. photos and raw are symmetric; share reads row → column (each row adds up to 100).
-const csvName = name => { let v = String(name ?? ''); if (/^[=+\-@]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; };
+const csvName = name => { let v = String(name ?? ''); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; };
 export function galaxyCsv(snapshot, kind) {
   const n = snapshot.people.length, m = Array.from({length: n}, () => new Array(n).fill(0));
   if (kind === 'share') {

@@ -39,3 +39,18 @@ test('the Home card and the profile strip are styled', () => {
   assert.match(galaxyCSS, /\.galaxy-home\{/);
   assert.match(galaxyCSS, /\.galaxy-strip ul\{/);
 });
+
+test('zoom-out dots are links, so keyboards can open a galaxy from there', () => {
+  assert.match(galaxyScript, /el\('a',\{href:urlFor\(p\.id\),'class':'galaxy-bdot-link'/);
+});
+
+test('Back pressed during a hop is not lost', () => {
+  assert.match(galaxyScript, /pending=/);
+  assert.match(galaxyScript, /if\(pending!==null\)/);
+});
+
+test('a hop that lands after Back was pressed is dropped, not pushed onto history', () => {
+  const landing = galaxyScript.slice(galaxyScript.indexOf("Promise.all([fetch(url"));
+  assert.ok(landing.indexOf('if(pending!==null){busy=false;afterHop();return;}') >= 0);
+  assert.ok(landing.indexOf('if(pending!==null){busy=false;afterHop();return;}') < landing.indexOf('history.pushState'));
+});

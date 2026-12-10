@@ -3,7 +3,7 @@
 // No template literals inside the script: it is itself a template literal.
 
 export const galaxyScript = String.raw`(function(){
-  var W=1000, NS='http://www.w3.org/2000/svg', VIEWER=null, busy=false;
+  var W=1000, NS='http://www.w3.org/2000/svg', VIEWER=null, busy=false, pending=null;
   var reduce=!!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   var hiDpr=(window.devicePixelRatio||1)>=2;
   function el(name,attrs,parent){var n=document.createElementNS(NS,name);for(var k in attrs)n.setAttribute(k,attrs[k]);if(parent)parent.appendChild(n);return n;}
@@ -20,6 +20,7 @@ export const galaxyScript = String.raw`(function(){
     if(glide){section.classList.add('is-leaving');star.classList.add('is-chosen');at(star,500,500,1.9);}
     var wait=new Promise(function(done){setTimeout(done,glide?480:0);});
     Promise.all([fetch(url,{credentials:'same-origin'}).then(function(r){if(!r.ok)throw r;return r.text();}),wait]).then(function(res){
+      if(pending!==null){busy=false;afterHop();return;}   // Back/Forward was pressed meanwhile: go there instead
       var doc=new DOMParser().parseFromString(res[0],'text/html'), next=doc.querySelector('[data-galaxy]');
       if(!next)throw new Error('no galaxy');
       var fresh=document.importNode(next,true), loader=fresh.querySelector('script[src]'); if(loader)loader.remove();
@@ -27,14 +28,19 @@ export const galaxyScript = String.raw`(function(){
       document.title=doc.title;
       var h1=document.querySelector('main h1'), h1n=doc.querySelector('main h1'); if(h1&&h1n)h1.textContent=h1n.textContent;
       if(push!==false&&history.pushState)history.pushState({galaxy:id},'',url);
-      busy=false; boot(fresh);
+      busy=false; boot(fresh); afterHop();
       var top=(h1||fresh).getBoundingClientRect().top+window.scrollY-90;
       if(top<window.scrollY)window.scrollTo({top:Math.max(0,top),behavior:reduce?'auto':'smooth'});
-    }).catch(function(){busy=false;location.href=url;});
+    }).catch(function(){busy=false;pending=null;location.href=url;});
   }
+  // Back or Forward pressed mid-hop: go where the address bar now points once the hop lands.
+  function afterHop(){if(pending!==null){var target=pending;pending=null;explore(target,null,false);}}
   window.addEventListener('popstate',function(){
     var m=/^\/galaxy(?:\/(\d+))?$/.exec(location.pathname);
-    if(m&&VIEWER!==null)explore(m[1]?Number(m[1]):VIEWER,null,false);
+    if(!m||VIEWER===null)return;
+    var target=m[1]?Number(m[1]):VIEWER;
+    if(busy){pending=target;return;}
+    explore(target,null,false);
   });
 
   function boot(section){
@@ -102,10 +108,15 @@ export const galaxyScript = String.raw`(function(){
       built=true;
       B.people.forEach(function(p){
         var pos=B.layout[p.id]; if(!pos)return;
+        var name=p.id===VIEWER?'You':p.name, holder=batch;
+        if(p.id!==S.center){
+          holder=el('a',{href:urlFor(p.id),'class':'galaxy-bdot-link','aria-label':name+' — open their galaxy'},batch);
+          holder.addEventListener('click',function(ev){if(plainClick(ev)){ev.preventDefault();explore(p.id,null);}});
+          el('circle',{cx:pos[0]*W,cy:pos[1]*W,r:16,'class':'galaxy-hit'},holder);
+        }
         var c=el('circle',{cx:pos[0]*W,cy:pos[1]*W,r:p.id===S.center?14:p.mine?9:6,
-          'class':'galaxy-bdot'+(p.mine?' mine':'')+(p.id===S.center?' self':'')+(p.id===VIEWER?' is-you':'')},batch);
-        txt(el('title',{},c),p.id===VIEWER?'You':p.name);
-        if(p.id!==S.center)c.addEventListener('click',function(){explore(p.id,null);});
+          'class':'galaxy-bdot'+(p.mine?' mine':'')+(p.id===S.center?' self':'')+(p.id===VIEWER?' is-you':'')},holder);
+        txt(el('title',{},c),name);
       });
       B.groups.forEach(function(g){
         var n=0,sx=0,sy=0; g.members.forEach(function(id){var pos=B.layout[id];if(pos){n++;sx+=pos[0];sy+=pos[1];}});
@@ -188,6 +199,7 @@ export const galaxyCSS = `
 .is-batch .galaxy-batch{opacity:1;pointer-events:auto}
 .is-batch :is(.galaxy-guides,.galaxy-legend,.galaxy-arms,.galaxy-lines),.is-batch .galaxy-far{opacity:0;pointer-events:none}
 .galaxy-bdot{fill:#fffcf6;fill-opacity:.35}.galaxy-bdot.mine{fill:#e0a95a;fill-opacity:.95;cursor:pointer}.galaxy-bdot.self{fill:#b4583f;fill-opacity:1}
+.galaxy-bdot-link{cursor:pointer;outline:none}.galaxy-bdot-link:focus-visible .galaxy-bdot{stroke:#f6d28f;stroke-width:4}
 .galaxy-bgroup{fill:#f1e4d1;font-size:17px;text-anchor:middle;opacity:.85}
 .galaxy-actions{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;justify-content:center;margin:.6rem 0 1rem}
 .galaxy-actions .galaxy-upload{background:var(--brick);color:var(--on-brick);white-space:normal}

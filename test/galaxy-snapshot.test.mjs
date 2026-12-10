@@ -104,3 +104,26 @@ test('a corrupt snapshot does not break the galaxy page', async () => {
   const r = await w.call('/galaxy', await w.session(2, 'ab02'));
   assert.equal(r.status, 200);
 });
+
+test('page views reuse the snapshot for a minute instead of reading storage each time', async () => {
+  const w = galaxyWorld(); w.shot(1, 2);
+  await refreshGalaxy(w.env, {force: true, now: 1_800_000_000_000});
+  const get = w.env.MEDIA.get; let reads = 0;
+  w.env.MEDIA.get = async key => { reads++; return get(key); };
+  const t = 1_800_000_100_000;
+  await loadSnapshot(w.env, {now: t}); await loadSnapshot(w.env, {now: t + 30e3}); await loadSnapshot(w.env, {now: t + 59e3});
+  assert.equal(reads, 1);
+  await loadSnapshot(w.env, {now: t + 61e3});
+  assert.equal(reads, 2);
+  await loadSnapshot(w.env, {now: t + 62e3, fresh: true});
+  assert.equal(reads, 3);
+});
+
+test('a refresh always reads storage, so a newer snapshot from another worker is seen', async () => {
+  const w = galaxyWorld(); w.shot(1, 2); const t = 1_800_000_000_000;
+  await refreshGalaxy(w.env, {now: t});
+  await loadSnapshot(w.env, {now: t + 1000});                       // cached
+  w.shot(2, 3);
+  assert.equal(await refreshGalaxy(w.env, {now: t + 5 * 60e3}), 'written');
+  assert.equal((await loadSnapshot(w.env, {now: t + 5 * 60e3 + 1})).computed_at, t + 5 * 60e3);   // a write replaces the cache
+});

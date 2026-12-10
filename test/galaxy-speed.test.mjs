@@ -1,7 +1,7 @@
 // "Who did I hang with?": building one person's page from the snapshot must stay cheap at batch scale.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { scorePairs, calibrateTemperature, viewerSlice, batchSlice, hubCheck } from '../galaxy.mjs';
+import { scorePairs, calibrateTemperature, viewerSlice, batchSlice, hubCheck, layoutGalaxy } from '../galaxy.mjs';
 
 function batch(n = 280) {
   let seed = 3; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -30,4 +30,13 @@ test('the admin top-5 check stays under a second at batch scale', () => {
   const s = batch(); hubCheck(s);
   const t = performance.now(); hubCheck(s);
   assert.ok(performance.now() - t < 1000);
+});
+
+test('a refresh where nobody new joined lays out the batch in under half a second', () => {
+  const s = batch(), ids = s.people.map(p => p.id);
+  const first = layoutGalaxy(ids, s.pairs, null);
+  const t = performance.now();
+  layoutGalaxy(ids, s.pairs, first);
+  const ms = performance.now() - t;
+  assert.ok(ms < 500, `${ms.toFixed(0)} ms`);
 });

@@ -55,3 +55,10 @@ test('nothing appears with GALAXY=off', async () => {
     assert.doesNotMatch(html, /href="\/galaxy/, path);
   }
 });
+
+test('the hamburger menu has the galaxy link too', async () => {
+  const w = await world();
+  const html = await body(await w.call('/memories', w.c2));
+  const burger = html.split('<details class="mobile-menu">')[1].split('</details>')[0];
+  assert.match(burger, navLink);
+});

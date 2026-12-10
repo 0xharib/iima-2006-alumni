@@ -33,8 +33,10 @@ fixtures (`test/fixture.mjs`).
   `face_matches.state='removed'`, posts passing `POST_VISIBLE`, `active_*` views). Images only.
 - People = whole roster minus suspended members (`members.suspended=1`). Sachin (`isMemorial(name)` from
   `memorial.mjs`) is included, with `memorial: true`, and never gets a catch-up button.
-- Only your own galaxy: no route reveals another member's ranking or shares.
-- Copy, verbatim: page title "Who did I hang with?"; button "Don't agree with this? Upload your photos!"; thin
+- **Changed by Hari during the build (see the spec's "Decided by Hari"):** anyone's galaxy opens at `/galaxy/<id>`
+  (tap to explore, starting from your own); photos of any pair at `/galaxy/<a>/with/<b>`. The copy below was then
+  rewritten to be warmer, with no explanation of the scoring; the code and tests hold the final wording.
+- Original copy (superseded, see above): page title "Who did I hang with?"; button "Don't agree with this? Upload your photos!"; thin
   state "The photos haven't caught up with you yet."; post-upload "Thanks. We look for faces every 15 minutes, so
   your galaxy will update by about HH:MM." (IST, next quarter hour + 10 minutes); panel line
   "N% of your crowd · M photos together"; nav label "Who did I hang with?".
