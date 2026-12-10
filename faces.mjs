@@ -1,6 +1,8 @@
 // Automatic face tagging: matching, the face-service client, queue jobs, eligibility and admin.
 // Design: docs/superpowers/specs/2026-11-25-face-tagging-design.md, changed by 2026-11-26-face-tagging-batch-design.md
 
+import { refreshGalaxy } from './galaxy.mjs';
+
 export const FACE_BAR = 0.35;
 export const FACE_MODEL = 'buffalo_l/w600k_r50';
 
@@ -756,6 +758,7 @@ export async function finishRun(env) {
     AND EXISTS(SELECT 1 FROM face_refs r WHERE r.member=f.member) ORDER BY f.member LIMIT ?`, Date.now() - REMATCH_WINDOW_MS, REMATCH_MAX);
   await rematchMembers(env, recent.map(r => r.member));
   await summarise(env);
+  await refreshGalaxy(env);   // new tags change who is in photos with whom; never throws
 }
 
 export async function faceCron(env) {

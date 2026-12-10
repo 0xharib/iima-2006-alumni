@@ -25,6 +25,7 @@ import { render, signIn, page, form, field, escape, whatsappRequirements, whatsa
 import { fonts } from './fonts.mjs';
 import { whatsappRoute } from './whatsapp.mjs';
 export { FaceContainer } from './faces.mjs';
+import { refreshGalaxy } from './galaxy.mjs';
 import { SCAN_ALL_PEOPLE, faceAdminData, faceCron, faceRoute, faceSchema, forgetPostFaces, forgetTopicFaces, faceNudge, handleQueue, markRefs, photosOfYou, publishShadow, sweep } from './faces.mjs';
 import { completedProfilesCTE } from './completion.mjs';
 import { iimagesSchema, setYearbookHidden, yearbookEntry, yearbookPhotoKey } from './iimages2006.mjs';
@@ -74,7 +75,8 @@ function photosForTags(links) {
 
 export default {
   queue: (batch, env) => handleQueue(batch, env),
-  scheduled: (event, env) => faceCron(env),
+  // The galaxy refresh runs even when face tagging fails or is off: manual tags change it too.
+  scheduled: async (event, env) => { try { await faceCron(env); } finally { await refreshGalaxy(env); } },
   async fetch(request, env, ctx) {
     try {
       const path=new URL(request.url).pathname;

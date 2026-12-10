@@ -264,3 +264,96 @@ export function groupLabel(members, people, albums, raw) {
   const nick = String(p.nickname || '').trim() || String(p.name || '').trim().split(/\s+/)[0] || 'Someone';
   return `${nick}'s gang`;
 }
+
+// ---- The snapshot: one JSON object in R2 -----------------------------------------------------------------------
+// Rebuilt after each face-tagging run (cron and finish job), written only when its inputs changed and the last
+// save is at least MIN_GAP_MS old. No D1 writes. The pages read slices of it (see viewerSlice).
+
+export const SNAPSHOT_KEY = 'galaxy/current.json';
+export const SNAPSHOT_VERSION = 1;
+export const MIN_GAP_MS = 4 * 60 * 1000;
+export const GALAXY_INPUT = 'raw';   // 'affinity' if the admin hub check shows one person in everyone's top 5
+
+// The site's portrait choice for a roster member (same order as `portrait` in worker.mjs's route()).
+const PORTRAIT = `coalesce(
+    (SELECT 'portrait/'||r.id FROM profile_fields WHERE member=r.id AND field='portraitObject' AND trim(value)<>''),
+    CASE WHEN trim(coalesce(s.portrait_key,''))<>'' THEN 'seed/'||r.id END,
+    (SELECT 'profile-photo/'||r.id||'/now' FROM profile_fields WHERE member=r.id AND field='nowPhotoObject' AND trim(value)<>''),
+    (SELECT 'yearbook/'||y.member||'/'||j.key FROM yearbook_public y,json_each(y.images) j
+      JOIN photos ph ON ph.submission=json_extract(j.value,'$.submission') AND ph.object_key=json_extract(j.value,'$.key')
+      WHERE y.member=r.id AND ph.slot='now' ORDER BY j.key LIMIT 1),
+    (SELECT 'profile-photo/'||r.id||'/then' FROM profile_fields WHERE member=r.id AND field='thenPhotoObject' AND trim(value)<>''),
+    (SELECT 'yearbook/'||y.member||'/'||j.key FROM yearbook_public y,json_each(y.images) j
+      JOIN photos ph ON ph.submission=json_extract(j.value,'$.submission') AND ph.object_key=json_extract(j.value,'$.key')
+      WHERE y.member=r.id AND ph.slot='then' ORDER BY j.key LIMIT 1)
+  )`;
+
+async function portraits(env) {
+  const pilot = env.ACCESS_MODE !== 'batch';
+  return new Map((await all(env.DB, `SELECT r.id,${PORTRAIT} AS portrait FROM roster r
+    LEFT JOIN profile_seeds s ON s.roster_id=r.id AND (s.review_status='approved' OR (?=1 AND s.review_status='pending'))`, +pilot))
+    .map(r => [Number(r.id), r.portrait || null]));
+}
+
+const sha256 = async text => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))]
+  .map(b => b.toString(16).padStart(2, '0')).join('');
+
+let memo = null;   // {etag, data}: the parsed snapshot, reused while R2 still has the same object
+
+export async function loadSnapshot(env) {
+  const obj = await env.MEDIA.get(SNAPSHOT_KEY);
+  if (!obj) return null;
+  const etag = obj.etag || obj.httpEtag || null;
+  if (etag && memo?.etag === etag) return memo.data;
+  const data = JSON.parse(await new Response(obj.body).text());
+  if (data?.version !== SNAPSHOT_VERSION) return null;
+  if (etag) memo = {etag, data};
+  return data;
+}
+
+export async function refreshGalaxy(env, {force = false, now = Date.now()} = {}) {
+  if (galaxyMode(env) === 'off') return 'off';
+  try {
+    const db = env.DB;
+    const previous = await loadSnapshot(env);
+    if (!force && previous && now - previous.computed_at < MIN_GAP_MS) return 'recent';
+    const [people, membership, faces] = await Promise.all([galaxyPeople(db), photoMembership(db), portraits(env)]);
+    const fingerprint = await sha256([SNAPSHOT_VERSION, GALAXY_INPUT,
+      ...people.map(p => [p.id, p.name, p.nickname, p.dorm, faces.get(p.id)].join('|')), '#',
+      ...membership.map(m => m.media + '|' + m.member)].join('\n'));
+    if (!force && previous?.fingerprint === fingerprint) return 'unchanged';
+
+    const ids = people.map(p => p.id);
+    const {photos, pairs} = scorePairs(membership, ids);
+    const ranked = GALAXY_INPUT === 'affinity' ? affinityPairs(pairs, ids.length) : pairs;
+    const temperature = calibrateTemperature(ranked, ids.length);
+    const layout = layoutGalaxy(ids, pairs, previous?.layout || null);
+
+    // Album counts for naming groups: photos in an album with two or more of the group's members.
+    const titles = await albumTitles(db);
+    const inPhoto = new Map();
+    for (const {media, member} of membership) { if (!inPhoto.has(media)) inPhoto.set(media, []); inPhoto.get(media).push(member); }
+    const rawOf = new Map(pairs.map(([i, j, , raw]) => [ids[i] + ',' + ids[j], raw]));
+    const raw = (a, b) => rawOf.get(Math.min(a, b) + ',' + Math.max(a, b)) || 0;
+    const byId = new Map(people.map(p => [p.id, p]));
+    const label = members => {
+      const set = new Set(members), albums = new Map();
+      for (const [media, list] of inPhoto) {
+        const title = titles.get(media);
+        if (title && list.filter(m => set.has(m)).length >= 2) albums.set(title, (albums.get(title) || 0) + 1);
+      }
+      return groupLabel(members, byId, albums, raw);
+    };
+    const groups = findGroups(ids, pairs, previous?.groups || null, label);
+
+    const snapshot = {version: SNAPSHOT_VERSION, computed_at: now, fingerprint, input: GALAXY_INPUT, temperature,
+      people: people.map(p => ({...p, photos: photos.get(p.id) || 0, portrait: faces.get(p.id) || null})),
+      pairs: pairs.map(([i, j, n, r]) => [i, j, n, Math.round(r * 1e6) / 1e6]), layout, groups};
+    await env.MEDIA.put(SNAPSHOT_KEY, JSON.stringify(snapshot), {httpMetadata: {contentType: 'application/json'}});
+    memo = null;
+    return 'written';
+  } catch (error) {
+    console.error('galaxy refresh', error?.message);
+    return 'failed';
+  }
+}
