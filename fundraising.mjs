@@ -3,7 +3,7 @@ import {fundraisingPhotos} from './fundraising-photos.mjs';
 // All signed-in classmates have access; this flag controls Home and menu discovery.
 export const fundraisingListed = true;
 // General site admins do not inherit access to the pledge ledger or export.
-const committee = new Set([44,240,251]);
+const committee = new Set([44,161,240,251]);
 export const fundraisingAdmin = id => committee.has(id);
 
 const causes = [
