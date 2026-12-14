@@ -5,23 +5,24 @@ import {fixture,body} from './fixture.mjs';
 async function setup(){
   const f=fixture();
   f.env.ACCESS_MODE='batch';
-  f.sqlite.exec(`INSERT INTO roster VALUES (44,'Arun Devanathan','D1',''),(240,'Sujay Shah','D2',''),(251,'Syeda Tahseen Quadri','D3','');
-    INSERT INTO members(id,role) VALUES(44,'admin'),(240,'member'),(251,'admin');
+  f.sqlite.exec(`ALTER TABLE fundraising_pledges ADD COLUMN payment_clicked_at INTEGER;
+    INSERT INTO roster VALUES (44,'Arun Devanathan','D1',''),(161,'Champi','D4',''),(240,'Sujay Shah','D2',''),(251,'Syeda Tahseen Quadri','D3','');
+    INSERT INTO members(id,role) VALUES(44,'admin'),(161,'member'),(240,'member'),(251,'admin');
     INSERT INTO reminder_contacts VALUES(44,'owner@example.test'),(240,'committee@example.test');
   `);
-  const [owner,sujay,tahseen,otherAdmin,ordinary]=await Promise.all([44,240,251,1,2].map(n=>f.session(n,'a123'+n)));
-  return {...f,owner,sujay,tahseen,otherAdmin,ordinary};
+  const [owner,champi,sujay,tahseen,otherAdmin,ordinary]=await Promise.all([44,161,240,251,1,2].map(n=>f.session(n,'a123'+n)));
+  return {...f,owner,champi,sujay,tahseen,otherAdmin,ordinary};
 }
 const values=(overrides={})=>({cause:'iima',amount:'5000',recognition:'anonymous',revision:'',action:'save',...overrides});
 const location=r=>r.headers.get('Location');
 const revision=(db,member=44,cause='iima')=>db.prepare('SELECT revision FROM fundraising_pledges WHERE member=? AND cause=?').get(member,cause)?.revision;
 
-test('fundraising is listed for signed-in classmates; only the three named admins can see or modify the ledger',async()=>{
-  const {call,owner,sujay,tahseen,ordinary,otherAdmin,sqlite}=await setup();
+test('fundraising is listed for signed-in classmates; only the three named admins can see the ledger',async()=>{
+  const {call,owner,champi,sujay,tahseen,ordinary,otherAdmin,sqlite}=await setup();
   assert.equal(location(await call('/fundraising')),'/signin?next=%2Ffundraising');
   assert.doesNotMatch(await body(await call('/')),/class="giving-teaser"|href="\/fundraising"/);
   assert.equal((await call('/fundraising',owner)).headers.get('Cache-Control'),'private, no-store');
-  for(const cookie of [ordinary,otherAdmin]){
+  for(const cookie of [owner,ordinary,otherAdmin]){
     for(const url of ['/fundraising/admin','/fundraising/admin/pledges.xlsx','/fundraising/missing']){
       assert.equal((await call(url,cookie)).status,404);
       assert.equal((await call(url,cookie,values())).status,404);
@@ -30,13 +31,13 @@ test('fundraising is listed for signed-in classmates; only the three named admin
     assert.equal((await call('/fundraising/pledge',cookie)).status,404);
 
   }
-  for(const cookie of [owner,sujay,tahseen,ordinary,otherAdmin]){
+  for(const cookie of [owner,champi,sujay,tahseen,ordinary,otherAdmin]){
     const page=await body(await call('/fundraising',cookie));
     assert.doesNotMatch(page,/Pledged, not collected|No payment is taken here|Both options count toward the group total/);
     assert.match(page,/<h3>Make a pledge for IIM Ahmedabad<\/h3>/);
     assert.match(page,/<h3>Make a pledge for Sharanya Earth Foundation<\/h3>/);
     assert.match(page,/<span class="giving-amount"><strong>₹0<\/strong> <small>pledged<\/small><\/span><small class="giving-target">₹1 crore target<\/small>/);
-    assert.match(page,/Sujay and Tahseen will use these details to follow up/);
+    assert.match(page,/Sujay and Champi will use these details to follow up/);
     assert.doesNotMatch(page,/Arun, Tahseen and Sujay/);
     assert.match(page,/₹1 crore target/);assert.match(page,/₹25 lakh target/);
     const home=await body(await call('/',cookie));
@@ -52,8 +53,7 @@ test('fundraising is listed for signed-in classmates; only the three named admin
       assert.match(mobile,/href="\/fundraising">Giving Back<\/a>/);
     }
   }
-  assert.match(await body(await call('/fundraising/admin',owner)),/Download Excel/);
-  assert.equal((await call('/fundraising/admin',owner,values())).status,400);
+  assert.match(await body(await call('/fundraising/admin',champi)),/Download Excel/);
   assert.match(await body(await call('/fundraising/admin',sujay)),/No pledges yet/);
   assert.match(await body(await call('/fundraising/admin',tahseen)),/No pledges yet/);
   assert.equal(sqlite.prepare('SELECT count(*) AS total FROM fundraising_pledges').get().total,0);
@@ -63,7 +63,7 @@ test('signed-in members can pledge both causes, edit and withdraw; amounts sum p
   assert.match(location(await call('/fundraising/pledge',owner,values())),/result=saved/);
   const run=await call('/fundraising/pledge',owner,values({cause:'sharanya',amount:'2000',preference:'',recognition:'credit'}));
   assert.match(location(run),/result=saved/);
-  assert.match(await body(await call(location(run),owner)),/Pledge saved/);
+  assert.match(await body(await call(location(run),owner)),/Complete your payment/);
   assert.match(location(await call('/fundraising/pledge',sujay,values({amount:'16000'}))),/result=saved/);
   assert.match(location(await call('/fundraising/pledge',owner,values({amount:'9999'}))),/result=stale/);
   const peerView=await body(await call('/fundraising',sujay));
@@ -76,21 +76,6 @@ test('signed-in members can pledge both causes, edit and withdraw; amounts sum p
   const remaining=await body(await call('/fundraising',owner));
   assert.match(remaining,/₹16,000/);assert.match(remaining,/Your pledge for Sharanya Earth Foundation: ₹2,000/);
   assert.doesNotMatch(remaining,/Your pledge for IIM Ahmedabad: ₹8,000/);
-});
-test('committee can see recognition and mark follow-up; changing pledge terms reopens it but changing recognition alone does not',async()=>{
-  const {call,owner,sujay,tahseen,sqlite}=await setup();
-  await call('/fundraising/pledge',owner,values());
-  assert.match(await body(await call('/fundraising/admin',sujay)),/Arun Devanathan[\s\S]*owner@example\.test[\s\S]*Anonymous to classmates[\s\S]*Needs follow-up/);
-  const action=(cookie,action='contacted')=>call('/fundraising/admin',cookie,{action,cause:'iima',member:'44',revision:revision(sqlite)});
-  assert.match(location(await action(sujay)),/result=saved/);
-  assert.equal(sqlite.prepare('SELECT contacted_by FROM fundraising_pledges').get().contacted_by,240);
-  await call('/fundraising/pledge',owner,values({revision:revision(sqlite),recognition:'credit'}));
-  assert.match(await body(await call('/fundraising/admin',tahseen)),/May be credited[\s\S]*Contacted/);
-  await call('/fundraising/pledge',owner,values({revision:revision(sqlite),recognition:'credit',amount:'5500'}));
-  assert.equal(sqlite.prepare('SELECT contacted_by FROM fundraising_pledges').get().contacted_by,null);
-  assert.match(await body(await call('/fundraising/admin',tahseen)),/Needs follow-up/);
-  await action(tahseen);await action(sujay,'reopen');
-  assert.equal(sqlite.prepare('SELECT contacted_at FROM fundraising_pledges').get().contacted_at,null);
 });
 test('invalid or cross-origin pledges cannot enter production data',async()=>{
   const {call,owner,env,sqlite}=await setup();
@@ -169,17 +154,20 @@ test('both same-origin Sharanya photos decode as WebP and inherit the fundraisin
 });
 
 test('inline admin panel and Excel report contain pledges only, for the three named admins',async()=>{
-  const {call,owner,sujay,tahseen,ordinary,otherAdmin,sqlite}=await setup();
+  const {call,owner,champi,sujay,tahseen,ordinary,otherAdmin,sqlite}=await setup();
   const url='/fundraising/admin/pledges.xlsx';
   assert.equal((await call(url)).status,303);
-  for(const cookie of [ordinary,otherAdmin]){
+  for(const cookie of [owner,ordinary,otherAdmin]){
     assert.equal((await call(url,cookie)).status,404);
     assert.equal((await call('/fundraising/admin',cookie)).status,404);
     assert.doesNotMatch(await body(await call('/',cookie)),/Download Excel/);
   }
   await call('/fundraising/pledge',owner,values({amount:'78654',preference:'research'}));
   await call('/fundraising/pledge',sujay,values({cause:'sharanya',amount:'34567',preference:'',recognition:'credit'}));
-  for(const cookie of [owner,sujay,tahseen]){
+  const ownerPage=await body(await call('/fundraising',owner));
+  assert.match(ownerPage,/Your pledge for IIM Ahmedabad: ₹78,654/);
+  assert.doesNotMatch(ownerPage,/id="fundraising-admin"|Sujay Shah|value="34567"|Download Excel/);
+  for(const cookie of [champi,sujay,tahseen]){
     const html=await body(await call('/fundraising',cookie));
     const admin=html.slice(html.indexOf('id="fundraising-admin"'));
     assert.match(admin,/Download Excel[\s\S]*Arun Devanathan[\s\S]*₹78,654[\s\S]*Sujay Shah[\s\S]*₹34,567/);
@@ -198,9 +186,6 @@ test('inline admin panel and Excel report contain pledges only, for the three na
     assert.doesNotMatch(file,/IIMA preference/);
     assert.doesNotMatch(file,/owner@example\.test|committee@example\.test/);
   }
-  const rev=revision(sqlite);
-  assert.equal(location(await call('/fundraising/admin',owner,{cause:'iima',member:'44',revision:rev,action:'contacted',return:'page'})),'/fundraising?followup=saved#fundraising-admin');
-  assert.match(await body(await call('/fundraising?followup=saved',owner)),/Follow-up status updated/);
   await call('/fundraising/pledge',owner,values({revision:revision(sqlite),action:'withdraw'}));
   const saved=await call(url,tahseen);
   assert.doesNotMatch(Buffer.from(await saved.arrayBuffer()).toString('utf8'),/Arun Devanathan|78654/);

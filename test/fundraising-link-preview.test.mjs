@@ -25,6 +25,6 @@ test('Giving Back share metadata is fixed and never exposes pledge details or do
   }
   const member=await session(2,'bbe2'),pilot=await session(44,'bbe44');
   assert.doesNotMatch(await body(await call('/fundraising',member)),/Pilot Person|Download Excel|Your pledge for IIM Ahmedabad/);
-  assert.match(await body(await call('/fundraising/admin',pilot)),/Download Excel/);
+  assert.equal((await call('/fundraising/admin',pilot)).status,404);
   assert.match(await body(await call('/fundraising',pilot)),/Your pledge for IIM Ahmedabad: ₹8,76,543/);
 });
