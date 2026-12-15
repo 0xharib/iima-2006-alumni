@@ -17,12 +17,12 @@ const values=(overrides={})=>({cause:'iima',amount:'5000',recognition:'anonymous
 const location=r=>r.headers.get('Location');
 const revision=(db,member=44,cause='iima')=>db.prepare('SELECT revision FROM fundraising_pledges WHERE member=? AND cause=?').get(member,cause)?.revision;
 
-test('fundraising is listed for signed-in classmates; only the three named admins can see the ledger',async()=>{
+test('fundraising is listed for signed-in classmates; only the four named accounts can see the ledger',async()=>{
   const {call,owner,champi,sujay,tahseen,ordinary,otherAdmin,sqlite}=await setup();
   assert.equal(location(await call('/fundraising')),'/signin?next=%2Ffundraising');
   assert.doesNotMatch(await body(await call('/')),/class="giving-teaser"|href="\/fundraising"/);
   assert.equal((await call('/fundraising',owner)).headers.get('Cache-Control'),'private, no-store');
-  for(const cookie of [owner,ordinary,otherAdmin]){
+  for(const cookie of [ordinary,otherAdmin]){
     for(const url of ['/fundraising/admin','/fundraising/admin/pledges.xlsx','/fundraising/missing']){
       assert.equal((await call(url,cookie)).status,404);
       assert.equal((await call(url,cookie,values())).status,404);
@@ -53,6 +53,7 @@ test('fundraising is listed for signed-in classmates; only the three named admin
       assert.match(mobile,/href="\/fundraising">Giving Back<\/a>/);
     }
   }
+  assert.match(await body(await call('/fundraising/admin',owner)),/Download Excel/);
   assert.match(await body(await call('/fundraising/admin',champi)),/Download Excel/);
   assert.match(await body(await call('/fundraising/admin',sujay)),/No pledges yet/);
   assert.match(await body(await call('/fundraising/admin',tahseen)),/No pledges yet/);
@@ -153,11 +154,11 @@ test('both same-origin Sharanya photos decode as WebP and inherit the fundraisin
   assert.equal((await call('/fundraising/photos/unknown-v1.webp',owner)).status,404);
 });
 
-test('inline admin panel and Excel report contain pledges only, for the three named admins',async()=>{
+test('inline admin panel and Excel report contain pledges only, for the four named accounts',async()=>{
   const {call,owner,champi,sujay,tahseen,ordinary,otherAdmin,sqlite}=await setup();
   const url='/fundraising/admin/pledges.xlsx';
   assert.equal((await call(url)).status,303);
-  for(const cookie of [owner,ordinary,otherAdmin]){
+  for(const cookie of [ordinary,otherAdmin]){
     assert.equal((await call(url,cookie)).status,404);
     assert.equal((await call('/fundraising/admin',cookie)).status,404);
     assert.doesNotMatch(await body(await call('/',cookie)),/Download Excel/);
@@ -166,8 +167,9 @@ test('inline admin panel and Excel report contain pledges only, for the three na
   await call('/fundraising/pledge',sujay,values({cause:'sharanya',amount:'34567',preference:'',recognition:'credit'}));
   const ownerPage=await body(await call('/fundraising',owner));
   assert.match(ownerPage,/Your pledge for IIM Ahmedabad: ₹78,654/);
-  assert.doesNotMatch(ownerPage,/id="fundraising-admin"|Sujay Shah|value="34567"|Download Excel/);
-  for(const cookie of [champi,sujay,tahseen]){
+  assert.match(ownerPage,/id="fundraising-admin"/);
+  assert.doesNotMatch(ownerPage.split('id="fundraising-admin"')[0],/Sujay Shah|value="34567"|Download Excel/);
+  for(const cookie of [owner,champi,sujay,tahseen]){
     const html=await body(await call('/fundraising',cookie));
     const admin=html.slice(html.indexOf('id="fundraising-admin"'));
     assert.match(admin,/Download Excel[\s\S]*Arun Devanathan[\s\S]*₹78,654[\s\S]*Sujay Shah[\s\S]*₹34,567/);

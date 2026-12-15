@@ -4,9 +4,9 @@ import {fixture,body} from './fixture.mjs';
 
 test('Giving Back share metadata is fixed and never exposes pledge details or donor identities',async()=>{
   const {sqlite,call,session}=fixture();
-  sqlite.exec(`INSERT INTO roster VALUES(44,'Pilot Person','D1','');
-    INSERT INTO members(id,role,invited) VALUES(44,'member',1);
-    INSERT INTO fundraising_pledges VALUES(44,'iima',876543,'anonymous','research',1,'example',NULL,NULL)`);
+  sqlite.exec(`INSERT INTO roster VALUES(43,'Pilot Person','D1','');
+    INSERT INTO members(id,role,invited) VALUES(43,'member',1);
+    INSERT INTO fundraising_pledges VALUES(43,'iima',876543,'anonymous','research',1,'example',NULL,NULL)`);
   for(const agent of ['WhatsApp/2.26.9.1','facebookexternalhit/1.1']){
     const routed=await call('/fundraising?result=saved&cause=iima',null,null,{'User-Agent':agent});
     assert.equal(routed.status,303);
@@ -23,7 +23,7 @@ test('Giving Back share metadata is fixed and never exposes pledge details or do
     const routed=await call(path);
     assert.doesNotMatch(await body(await call(routed.headers.get('Location'))),/og:title" content="Giving Back Together/);
   }
-  const member=await session(2,'bbe2'),pilot=await session(44,'bbe44');
+  const member=await session(2,'bbe2'),pilot=await session(43,'bbe43');
   assert.doesNotMatch(await body(await call('/fundraising',member)),/Pilot Person|Download Excel|Your pledge for IIM Ahmedabad/);
   assert.equal((await call('/fundraising/admin',pilot)).status,404);
   assert.match(await body(await call('/fundraising',pilot)),/Your pledge for IIM Ahmedabad: ₹8,76,543/);
