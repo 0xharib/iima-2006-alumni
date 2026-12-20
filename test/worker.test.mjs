@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
+import { crc32 } from 'node:zlib';
 import { readdirSync, readFileSync } from 'node:fs';
 import worker from '../worker.mjs';
 import { profileMemoryRows } from '../views.mjs';
@@ -1489,4 +1490,78 @@ test('reunion reminder filters and composer, admin-only personalized sending, re
  assert.equal((await (await call('/admin/reunion-reminder',admin,{...input,campaign:crypto.randomUUID()})).json()).status,'skipped');
  assert.equal(calls.length,1);
  assert.match(await body(await call('/admin',admin)),/Completed \(1\)/);
+});
+
+test('memory wall downloads use saved slot numbers and require admin access',async()=>{
+ const {call,session,sqlite,env}=fixture();
+ const admin=await session(1,'aaaa'), member=await session(2,'bbbb');
+ const originals=new Map([
+  ['farewell.jpg',Buffer.from('first original')],
+  ['trip.png',Buffer.from('second original')],
+  ['portrait.jpg',Buffer.from('classmate original')],
+ ]);
+ const meta=key=>originals.has(key)?{size:originals.get(key).length,etag:key}:null;
+ env.MEDIA.head=async key=>meta(key);
+ env.MEDIA.get=async (key,options)=>meta(key)&&options?.onlyIf?.etagMatches===key
+  ? {...meta(key),body:new Blob([originals.get(key)]).stream()} : null;
+ sqlite.exec(`
+   INSERT INTO posts(id,author,body,created) VALUES ('farewell',1,'Convo 2006',0),('trip',1,'Trips',0);
+   INSERT INTO uploads VALUES ('a',1,'farewell.jpg','image/jpeg','a-digest','','farewell',0),
+     ('b',1,'trip.png','image/png','b-digest','','trip',0);
+   INSERT INTO photo_tags(post,media,kind,target) VALUES ('farewell','post/a','person','2'),('trip','post/b','person','2');
+   UPDATE profile_seeds SET review_status='approved' WHERE roster_id=2;
+   INSERT INTO profile_fields VALUES (1,'nowPhotoObject','unavailable.jpg'),(2,'nowPhotoObject','stale.jpg');
+   CREATE TABLE memory_wall_layout (id INTEGER PRIMARY KEY,revision INTEGER NOT NULL,payload TEXT NOT NULL);
+   INSERT INTO memory_wall_layout VALUES (1,4,'{"activities":[],"campus":[],"reunion":[]}');
+ `);
+ const download='/admin/memory-walls/';
+ for(const key of ['activities','campus','reunion','farewell','off-campus','people']){
+  const html=await body(await call('/admin/memory-walls?wall='+key,admin));
+  assert.equal((html.match(/href="\/admin\/memory-walls\?wall=/g)||[]).length,6);
+  assert.ok(html.includes('href="'+download+key+'.zip"'));
+ }
+ assert.equal((await call(download+'farewell.zip')).status,303);
+ assert.equal((await call(download+'farewell.zip',member)).status,404);
+ assert.equal((await call(download+'unknown.zip',admin)).status,404);
+ const prepare=env.DB.prepare;
+ env.DB.prepare=query=>query.startsWith('INSERT INTO memory_wall_layout') ? {
+  bind(...args){
+   return {run:async()=>({meta:sqlite.prepare(query).run(...args)})};
+  },
+ } : prepare(query);
+ const slots=Array(84).fill(null);
+ slots[2]='b';slots[4]='a';
+ const saved=await worker.fetch(new Request('https://test.example/admin/memory-wall-layout',{
+  method:'POST',headers:{Cookie:admin,Origin:'https://test.example','Content-Type':'application/json'},
+  body:JSON.stringify({key:'farewell',slots,revision:0}),
+ }),env);
+ assert.equal(saved.status,200);
+ assert.deepEqual(await saved.json(),{revision:1});
+
+ async function entries(response){
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get('Content-Type'),'application/zip');
+  const zip=Buffer.from(await response.arrayBuffer());
+  const end=zip.length-22;
+  assert.equal(zip.readUInt32LE(end),0x06054b50);
+  const files=[];
+  let offset=zip.readUInt32LE(end+16);
+  for(let i=0;i<zip.readUInt16LE(end+10);i++){
+   assert.equal(zip.readUInt32LE(offset),0x02014b50);
+   const length=zip.readUInt16LE(offset+28);
+   const name=zip.toString('utf8',offset+46,offset+46+length);
+   const start=zip.readUInt32LE(offset+42)+30+length;
+   const data=zip.subarray(start,start+zip.readUInt32LE(offset+24));
+   assert.equal(zip.readUInt32LE(offset+16),crc32(data));
+   files.push([name,data.toString()]);
+   offset+=46+length;
+  }
+  return files;
+ }
+ assert.deepEqual(await entries(await call(download+'farewell.zip',admin)),[
+  ['003.png','second original'],['005.jpg','first original'],
+ ]);
+ assert.deepEqual(await entries(await call(download+'people.zip',admin)),[['002.jpg','classmate original']]);
+ originals.delete('trip.png');
+ assert.equal((await call(download+'farewell.zip',admin)).status,409);
 });

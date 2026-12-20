@@ -14,12 +14,9 @@ import {standings,invitation,volunteerFamily,boundedVolunteer,volunteerChoice,co
 import {orientationRoute} from './orientation-admin.mjs';
 import {cleanPhoto} from './image-orientation.mjs';
 import {personalizeReminder,reminderScript} from './reunion-reminder.mjs';
-function memoryWallTabs(key){const keys=['activities','campus','reunion'];
-    const descriptions={activities:['Campus activities','T-Nite, Chaos, Confluence and other campus events'],campus:['Campus life','Dorms, parties, ramps and everyday memories'],reunion:['2016 reunion','Ten-year reunion moments and old friends'],people:['People wall','Classmates today, with dorm and section']};
-    return '<nav style="display:grid;grid-template-columns:repeat(4,minmax(145px,1fr));gap:8px;margin:16px 0;overflow-x:auto">'+keys.concat('people').map(k=>'<a href="/admin/memory-walls?wall='+k+'" style="display:block;min-width:0;overflow-wrap:anywhere;padding:12px;border:1px solid #b9a99a;border-radius:12px;text-decoration:none;background:'+(k===key?'#873f2d;color:white':'transparent;color:inherit')+'"><strong>'+descriptions[k][0]+'</strong><small style="display:block;margin-top:5px">'+descriptions[k][1]+'</small></a>').join('')+'</nav>';
-}
 import {studioHTML,studioJS} from './memory-wall-studio.mjs';
-import {candidateSQL,classify,selectWalls,dryRun as memoryWallDryRun} from './memory-wall-selection.mjs';
+import {candidateSQL,matchingWalls,wallCoverage,wallDetails,wallLayouts,wallSize} from './memory-wall-selection.mjs';
+import {downloadWall,photoType} from './memory-wall-download.mjs';
 import {isMemorial, loadTribute, memorialPhotos} from './memorial.mjs';
 import { render, signIn, page, form, field, escape, whatsappRequirements, whatsappUnlock, reunionCatchups, siteCSS, siteCSSVersion } from './views.mjs';
 import { fonts } from './fonts.mjs';
@@ -35,14 +32,34 @@ import { iimagesSchema, setYearbookHidden, yearbookEntry, yearbookPhotoKey } fro
 import { reunionWorkbook } from './reunion-export.mjs';
 import { performerCategories, editReunionDetail, missingReunionDetails, reunionDetails, reunionValues } from './reunion.mjs';
 
-// Short-lived per-isolate cache, only reached after admin authorization.
-let memoryWallCache;
-async function cachedMemoryWalls(db) {
-  if(memoryWallCache?.db===db && memoryWallCache.until>Date.now())return memoryWallCache.promise;
-  const entry={db,until:Date.now()+120000,promise:memoryWallDryRun(db)};
-  memoryWallCache=entry;
-  try{return await entry.promise;}catch(error){if(memoryWallCache===entry)memoryWallCache=undefined;throw error;}
+const wallDownloadPath = key => '/admin/memory-walls/'+key+'.zip';
+const wallDownloadLink = key => '<p><a class="cta cta-primary" href="'+wallDownloadPath(key)+'">Download photos (ZIP)</a></p>';
+function memoryWallTabs(key) {
+  return '<nav aria-label="Memory walls" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin:16px 0">'+
+    Object.entries(wallDetails).map(([id,[label,description]])=>'<a href="/admin/memory-walls?wall='+id+'"'+
+      (id===key?' aria-current="page"':'')+' style="display:block;min-width:0;overflow-wrap:anywhere;padding:12px;border:1px solid #b9a99a;border-radius:12px;text-decoration:none;background:'+
+      (id===key?'#873f2d;color:white':'transparent;color:inherit')+'"><strong>'+escape(label)+'</strong><small style="display:block;margin-top:5px">'+
+      escape(description)+'</small></a>').join('')+'</nav>';
 }
+const wallPortraitSQL = `SELECT r.id,r.name,
+  COALESCE((SELECT NULLIF(trim(value),'') FROM profile_fields WHERE member=r.id AND field='dorm' AND trim(value) NOT IN ('','null')),r.dorm) AS dorm,
+  COALESCE((SELECT NULLIF(trim(value),'') FROM profile_fields WHERE member=r.id AND field='section' AND trim(value) NOT IN ('','null')),
+    (SELECT section FROM roster_sections WHERE member=r.id)) AS section,
+  COALESCE((SELECT NULLIF(trim(value),'') FROM profile_fields WHERE member=r.id AND field='nowPhotoObject' AND trim(value) NOT IN ('','null')),
+    (SELECT NULLIF(trim(value),'') FROM profile_fields WHERE member=r.id AND field='portraitObject' AND trim(value) NOT IN ('','null')),
+    (SELECT NULLIF(trim(portrait_key),'') FROM profile_seeds WHERE roster_id=r.id AND review_status='approved')) AS current_key,
+  COALESCE((SELECT NULLIF(trim(value),'') FROM profile_fields WHERE member=r.id AND field='thenPhotoObject' AND trim(value) NOT IN ('','null')),
+    (SELECT object_key FROM face_refs WHERE member=r.id AND source IN ('archive','yearbook','then')
+      ORDER BY CASE source WHEN 'archive' THEN 0 WHEN 'yearbook' THEN 1 ELSE 2 END LIMIT 1)) AS fallback,
+  (SELECT json_group_array(object_key) FROM (
+    SELECT value AS object_key FROM profile_fields
+      WHERE member=r.id AND field IN ('nowPhotoObject','portraitObject','thenPhotoObject') AND trim(value) NOT IN ('','null')
+    UNION ALL SELECT portrait_key FROM profile_seeds
+      WHERE roster_id=r.id AND review_status='approved' AND trim(portrait_key) NOT IN ('','null')
+    UNION ALL SELECT object_key FROM face_refs WHERE member=r.id AND source IN ('archive','yearbook','then')
+  )) AS portrait_options
+  FROM roster r`;
+const wallPortraitKeys = row => [...new Set([row.current_key,row.fallback,...JSON.parse(row.portrait_options)].filter(Boolean))];
 const photoWidths = new Set(['96','256','480','768','1200']);
 // Sizes generated right after upload: memory cards and viewers, and profile portraits / Then-Now photos.
 const memoryWidths = ['480','1200'];
@@ -1721,79 +1738,72 @@ async function route(req, env, record, setViewer, ctx) {
     if(!admin||post)return missing();
     return new Response(studioJS,{headers:{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'private, no-store'}});
   }
-  if(path==='/admin/memory-wall-layout' || (path==='/admin/memory-walls' && u.searchParams.get('wall')!=='people')){
-    if(!admin)return missing();
+  const wallDownload=/^\/admin\/memory-walls\/([a-z-]+)\.zip$/.exec(path);
+  if (wallDownload || path==='/admin/memory-walls' || path==='/admin/memory-wall-layout') {
+    const editing=path==='/admin/memory-wall-layout';
+    if(!admin || req.method!==(editing?'POST':'GET')) return missing();
+    const requested=wallDownload?.[1] ?? u.searchParams.get('wall');
+    if(wallDownload && !Object.hasOwn(wallDetails,requested)) return missing();
+    const key=Object.hasOwn(wallDetails,requested)?requested:'activities';
+    const people=key==='people' && !editing;
+    const portraits=people ? await all(wallPortraitSQL+' ORDER BY r.name,r.id') : [];
+    if(people && wallDownload) return downloadWall(env.MEDIA,key,
+      portraits.map(row=>({keys:wallPortraitKeys(row)})),{portraits:true});
+
     await run('CREATE TABLE IF NOT EXISTS memory_wall_layout (id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, payload TEXT NOT NULL)');
-    const saved=await one('SELECT revision,payload FROM memory_wall_layout WHERE id=1');
-    const rows=await all(candidateSQL);
-    const roster=await all("SELECT r.id,r.name,r.dorm,rs.section FROM roster r LEFT JOIN roster_sections rs ON rs.member=r.id ORDER BY r.name");
-    const photos=rows.map(r=>({id:r.id,digest:r.digest,album:r.album,theme:classify(r.album),people:JSON.parse(r.people)})).filter(r=>r.theme&&r.digest&&r.people.length);
-    const keys=['activities','campus','reunion'], map=new Map(photos.map(p=>[p.id,p]));
-    if(path==='/admin/memory-wall-layout'){
-      if(!post)return missing();
-      let input;try{input=await req.json();}catch{return new Response('Invalid JSON',{status:400});}
+    const [saved, rows, roster]=await Promise.all([
+      one('SELECT revision,payload FROM memory_wall_layout WHERE id=1'),
+      all(candidateSQL),
+      all('SELECT r.id,r.name,r.dorm,rs.section FROM roster r LEFT JOIN roster_sections rs ON rs.member=r.id ORDER BY r.name'),
+    ]);
+    const photos=rows.map(r=>({...r,themes:matchingWalls(r.album),people:JSON.parse(r.people)}));
+    const choices=photos.filter(p=>p.themes.length&&p.digest&&p.people.length);
+    const byId=new Map(choices.map(p=>[p.id,p]));
+    const rosterIds=roster.map(r=>r.id);
+    const {slots,revisions}=wallLayouts(photos,rosterIds,saved);
+
+    if(editing){
+      let input;
+      try { input=await req.json(); } catch { return invalid('Invalid JSON'); }
       const k=input?.key;
-      if(!keys.includes(k)||!Array.isArray(input.slots)||input.slots.length!==84||!Number.isInteger(input.revision))return new Response('Invalid slots',{status:400});
-      const old=saved?JSON.parse(saved.payload):null;
-      const revisions=old?._revisions||Object.fromEntries(keys.map(k=>[k,saved?.revision||0]));
-      if(input.revision!==revisions[k])return new Response('Another admin changed this wall. Reload before saving.',{status:409});
-      for(const id of input.slots)if(id!==null&&!map.has(id)&&!old?.[k]?.includes(id))return new Response('Invalid photo',{status:400});
-      const auto=old||Object.fromEntries(keys.map(k=>[k,selectWalls(rows,roster.map(r=>r.id)).walls[k].map(p=>p.id)]));
-      const payload=JSON.stringify({...auto,[k]:input.slots,_revisions:{...revisions,[k]:input.revision+1}});
+      if(!Object.hasOwn(slots,k)||!Array.isArray(input.slots)||input.slots.length!==wallSize||!Number.isInteger(input.revision))
+        return invalid('Invalid slots');
+      if(input.revision!==revisions[k]) return new Response('Another admin changed this wall. Reload before saving.',{status:409});
+      for(const id of input.slots) if(id!==null&&!byId.has(id)&&!slots[k].includes(id)) return invalid('Invalid photo');
+      const revision=input.revision+1;
+      const payload=JSON.stringify({...slots,[k]:input.slots,_revisions:{...revisions,[k]:revision}});
       const result=await run('INSERT INTO memory_wall_layout(id,revision,payload) VALUES(1,1,?) ON CONFLICT(id) DO UPDATE SET revision=revision+1,payload=excluded.payload WHERE revision=?',payload,saved?.revision||0);
-      if(!result.meta.changes)return new Response('Another save occurred simultaneously. Retry saving.',{status:409});
-      return json({revision:input.revision+1});
+      if(!result.meta.changes) return new Response('Another save occurred simultaneously. Retry saving.',{status:409});
+      return json({revision});
     }
-    if(post)return missing();
-    const key=keys.includes(u.searchParams.get('wall'))?u.searchParams.get('wall'):'activities';
-    const auto=saved?null:selectWalls(rows,roster.map(r=>r.id));
-    const selected=saved?JSON.parse(saved.payload):Object.fromEntries(keys.map(k=>[k,auto.walls[k].map(p=>p.id)]));
-    const initial=Object.fromEntries(keys.map(k=>[k,Array.from({length:84},(_,i)=>selected[k]?.[i]??null)]));
-    const tabs=memoryWallTabs(key);
-    const response=await show('Memory Wall Studio','<p><a href="/admin">Back to admin</a></p>'+tabs+'<p></p>'+studioHTML({key,roster,photos,initial,revision:selected._revisions?.[key]??saved?.revision??0}));
-    response.headers.set('Cache-Control','private, no-store');return response;
-  }
-  if (path==='/admin/memory-walls') {
-    if (!admin || req.method!=='GET') return missing();
-    await run('CREATE TABLE IF NOT EXISTS memory_wall_layout (id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, payload TEXT NOT NULL)');
-    const saved=await one('SELECT payload FROM memory_wall_layout WHERE id=1');
-    let result;
-    if(saved){
-      const rows=await all(candidateSQL), layout=JSON.parse(saved.payload), byId=new Map(rows.map(r=>[r.id,r]));
-      const counts=new Map((await all('SELECT id FROM roster')).map(r=>[r.id,0])), albums={};
-      const walls=Object.fromEntries(['activities','campus','reunion'].map(k=>[k,(layout[k]||[]).map(id=>byId.get(id)).filter(Boolean).map(r=>({...r,people:JSON.parse(r.people)}))]));
-      for(const p of Object.values(walls).flat()){albums[p.album]=(albums[p.album]||0)+1;for(const id of p.people)if(counts.has(id))counts.set(id,counts.get(id)+1);}
-      result={walls,report:{roster:counts.size,covered:[...counts.values()].filter(n=>n>0).length,atLeastTwo:[...counts.values()].filter(n=>n>=2).length,atLeastThree:[...counts.values()].filter(n=>n>=3).length,missing:[...counts].filter(([,n])=>!n).map(([id])=>id),albums}};
-    }else result=await cachedMemoryWalls(db);
-    const roster=await all('SELECT id,name FROM roster ORDER BY name');
+    if(wallDownload) return downloadWall(env.MEDIA,key,slots[key].map(id=>byId.get(id)));
+
+    const navigation='<p><a href="/admin">Back to admin</a></p>'+memoryWallTabs(key)+wallDownloadLink(key);
+    if(!people) return show('Memory Wall Studio',navigation+studioHTML({
+      key,roster,photos:choices.map(({id,digest,album,themes,people})=>({id,digest,album,themes,people})),
+      initial:slots,revision:revisions[key],wallSize,
+    }));
+
     const names=new Map(roster.map(r=>[r.id,r.name]));
-    const labels={activities:'Campus activities',campus:'Campus life',reunion:'2016 reunion',people:'People wall'};
-    const key=Object.hasOwn(labels,u.searchParams.get('wall'))?u.searchParams.get('wall'):'activities';
-    const tabs=memoryWallTabs(key);
-    let tiles='',summary='';
-    if(key==='people'){
-      const portraits=await all("SELECT r.id,r.name,COALESCE((SELECT NULLIF(trim(value),'') FROM profile_fields WHERE member=r.id AND field='dorm' AND trim(value) NOT IN ('','null')),r.dorm) AS dorm,COALESCE((SELECT NULLIF(trim(value),'') FROM profile_fields WHERE member=r.id AND field='section' AND trim(value) NOT IN ('','null')),(SELECT section FROM roster_sections WHERE member=r.id)) AS section,COALESCE((SELECT NULLIF(trim(value),'') FROM profile_fields WHERE member=r.id AND field='nowPhotoObject' AND trim(value) NOT IN ('','null')),(SELECT NULLIF(trim(value),'') FROM profile_fields WHERE member=r.id AND field='portraitObject' AND trim(value) NOT IN ('','null')),(SELECT NULLIF(trim(portrait_key),'') FROM profile_seeds WHERE roster_id=r.id AND review_status='approved')) AS then_key,COALESCE((SELECT NULLIF(trim(value),'') FROM profile_fields WHERE member=r.id AND field='thenPhotoObject' AND trim(value) NOT IN ('','null')),(SELECT object_key FROM face_refs WHERE member=r.id AND source IN ('archive','yearbook','then') ORDER BY CASE source WHEN 'archive' THEN 0 WHEN 'yearbook' THEN 1 ELSE 2 END LIMIT 1)) AS fallback FROM roster r ORDER BY r.name");
-      tiles=portraits.map(r=>'<figure style="margin:0;min-width:0">'+(r.then_key||r.fallback?'<img loading="lazy" decoding="async" style="width:100%;aspect-ratio:1;object-fit:cover" src="/admin/memory-wall-portrait?id='+r.id+'&w=96" alt="'+escape(r.name)+'">':'<div style="aspect-ratio:1;background:#ddd">Missing</div>')+'<figcaption style="font-size:10px;overflow-wrap:anywhere">'+escape(r.name)+'<br>'+escape([r.dorm,r.section?(String(r.section).toLowerCase().startsWith('section')?r.section:'Section '+r.section):''].filter(Boolean).join(' · '))+'</figcaption></figure>').join('');
-      summary=portraits.filter(r=>r.then_key||r.fallback).length+' / '+portraits.length+' potential portraits · '+portraits.filter(r=>r.then_key).length+' contemporary sources';
-    }else{
-      const rows=result.walls[key];
-      summary=rows.length+' / 84 photos · '+new Set(rows.flatMap(r=>r.people)).size+' classmates on this wall';
-      tiles=rows.map(r=>'<a href="/media/post/'+encodeURIComponent(r.id)+'" target="_blank" rel="noopener" title="'+escape(r.album+' — '+r.people.map(id=>names.get(id)||id).join(', '))+'"><img loading="lazy" decoding="async" style="display:block;width:100%;aspect-ratio:1;object-fit:cover" src="/media/post/'+encodeURIComponent(r.id)+'?w=96" alt="'+escape(r.album)+'"></a>').join('');
-    }
-    const missingNames=result.report.missing.map(id=>escape(names.get(id)||String(id))).join(', ');
-    const body='<h1>Memory walls — read-only preview</h1><p><a href="/admin">Back to admin</a></p>'+tabs+'<p>'+summary+'</p><p>Overall thematic coverage: '+result.report.covered+' / '+result.report.roster+' · Twice: '+result.report.atLeastTwo+' · Three times: '+result.report.atLeastThree+'</p><div style="overflow:auto"><div style="min-width:720px;background:#eee6d7;padding:16px;color:#803f2e"><h2 style="text-align:center">'+labels[key]+'</h2><div style="display:grid;grid-template-columns:repeat('+(key==='people'?17:12)+',minmax(0,1fr));gap:4px">'+tiles+'</div><h3 style="text-align:center">IIMA · Class of 06</h3></div></div><details><summary>Unrepresented classmates ('+result.report.missing.length+')</summary><p>'+missingNames+'</p></details><details><summary>Album distribution</summary><ul>'+Object.entries(result.report.albums).filter(([,n])=>n>0).map(([a,n])=>'<li>'+escape(a)+': '+n+'</li>').join('')+'</ul></details>';
-    const response=await show('Memory walls',body);
-    response.headers.set('Cache-Control','private, no-store');
-    return response;
+    const report=wallCoverage(Object.values(slots).flat().map(id=>byId.get(id)).filter(Boolean),rosterIds);
+    const tiles=portraits.map(r=>'<figure style="margin:0;min-width:0">'+(wallPortraitKeys(r).length?'<img loading="lazy" decoding="async" style="width:100%;aspect-ratio:1;object-fit:cover" src="/admin/memory-wall-portrait?id='+r.id+'&w=96" alt="'+escape(r.name)+'">':'<div style="aspect-ratio:1;background:#ddd">Missing</div>')+'<figcaption style="font-size:10px;overflow-wrap:anywhere">'+escape(r.name)+'<br>'+escape([r.dorm,r.section?(String(r.section).toLowerCase().startsWith('section')?r.section:'Section '+r.section):''].filter(Boolean).join(' · '))+'</figcaption></figure>').join('');
+    const summary=portraits.filter(r=>wallPortraitKeys(r).length).length+' / '+portraits.length+' potential portraits · '+portraits.filter(r=>r.current_key).length+' contemporary sources';
+    const missingNames=report.missing.map(id=>escape(names.get(id)||String(id))).join(', ');
+    return show('Memory walls','<h1>People wall</h1>'+navigation+'<p>'+summary+'</p><p>Overall thematic coverage: '+report.covered+' / '+report.roster+' · Twice: '+report.atLeastTwo+' · Three times: '+report.atLeastThree+'</p><div style="overflow:auto"><div style="min-width:720px;background:#eee6d7;padding:16px;color:#803f2e"><div style="display:grid;grid-template-columns:repeat(17,minmax(0,1fr));gap:4px">'+tiles+'</div><h3 style="text-align:center">IIMA · Class of 06</h3></div></div><details><summary>Unrepresented classmates ('+report.missing.length+')</summary><p>'+missingNames+'</p></details><details><summary>Album distribution</summary><ul>'+Object.entries(report.albums).map(([a,n])=>'<li>'+escape(a)+': '+n+'</li>').join('')+'</ul></details>');
   }
   if(path==='/admin/memory-wall-portrait'){
     if(!admin || req.method!=='GET')return missing();
     const memberId=Number(u.searchParams.get('id'));
     if(!Number.isSafeInteger(memberId))return missing();
-    const row=await one("SELECT COALESCE(COALESCE((SELECT NULLIF(trim(value),'') FROM profile_fields WHERE member=r.id AND field='nowPhotoObject' AND trim(value) NOT IN ('','null')),(SELECT NULLIF(trim(value),'') FROM profile_fields WHERE member=r.id AND field='portraitObject' AND trim(value) NOT IN ('','null')),(SELECT NULLIF(trim(portrait_key),'') FROM profile_seeds WHERE roster_id=r.id AND review_status='approved')),COALESCE((SELECT NULLIF(trim(value),'') FROM profile_fields WHERE member=r.id AND field='thenPhotoObject' AND trim(value) NOT IN ('','null')),(SELECT object_key FROM face_refs WHERE member=r.id AND source IN ('archive','yearbook','then') ORDER BY CASE source WHEN 'archive' THEN 0 WHEN 'yearbook' THEN 1 ELSE 2 END LIMIT 1))) AS object_key FROM roster r WHERE r.id=?",memberId);
-    const response=await servePhoto(env,row,req,false,ctx);
-    const headers=new Headers(response.headers);if(response.ok||response.status===304)headers.set('Cache-Control','private, max-age=300, must-revalidate');
-    return new Response(response.body,{status:response.status,headers});
+    const row=await one(wallPortraitSQL+' WHERE r.id=?',memberId);
+    if(!row) return missing();
+    for(const object_key of wallPortraitKeys(row)){
+      const response=await servePhoto(env,{object_key},req,false,ctx);
+      if(response.status===404) continue;
+      response.headers.set('Cache-Control','private, max-age=300, must-revalidate');
+      return response;
+    }
+    return missing();
   }
   if (path==='/admin/analytics' && admin && !post) {
     const days=u.searchParams.get('days')==='90'?90:30;
@@ -2014,7 +2024,7 @@ async function servePhoto(env,row,req,isPublic=false,ctx=null) {
   const serveOriginal = async () => {
     const object=await env.MEDIA.get(row.object_key);
     if (!object) return missing();
-    const type=row.type || object.httpMetadata?.contentType || ({jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',gif:'image/gif'})[row.object_key.split('.').pop().toLowerCase()];
+    const type=photoType(row,object);
     if (!['image/jpeg','image/png','image/webp','image/gif','image/avif'].includes(type)) { object.body?.cancel?.().catch(()=>{}); return missing(); }
     return {object,type};
   };
