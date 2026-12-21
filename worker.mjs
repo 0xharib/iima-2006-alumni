@@ -14,8 +14,8 @@ import {standings,invitation,volunteerFamily,boundedVolunteer,volunteerChoice,co
 import {orientationRoute} from './orientation-admin.mjs';
 import {cleanPhoto} from './image-orientation.mjs';
 import {personalizeReminder,reminderScript} from './reunion-reminder.mjs';
-import {studioHTML,studioJS} from './memory-wall-studio.mjs';
-import {candidateSQL,matchingWalls,wallCoverage,wallDetails,wallLayouts,wallSize} from './memory-wall-selection.mjs';
+import {studioCSS,studioHTML,studioJS,studioScript} from './memory-wall-studio.mjs';
+import {candidateSQL,wallCoverage,wallDetails,wallLayouts,wallSize} from './memory-wall-selection.mjs';
 import {downloadWall,photoType} from './memory-wall-download.mjs';
 import {isMemorial, loadTribute, memorialPhotos} from './memorial.mjs';
 import { render, signIn, page, form, field, escape, whatsappRequirements, whatsappUnlock, reunionCatchups, siteCSS, siteCSSVersion } from './views.mjs';
@@ -34,12 +34,33 @@ import { performerCategories, editReunionDetail, missingReunionDetails, reunionD
 
 const wallDownloadPath = key => '/admin/memory-walls/'+key+'.zip';
 const wallDownloadLink = key => '<p><a class="cta cta-primary" href="'+wallDownloadPath(key)+'">Download photos (ZIP)</a></p>';
-function memoryWallTabs(key) {
-  return '<nav aria-label="Memory walls" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin:16px 0">'+
-    Object.entries(wallDetails).map(([id,[label,description]])=>'<a href="/admin/memory-walls?wall='+id+'"'+
-      (id===key?' aria-current="page"':'')+' style="display:block;min-width:0;overflow-wrap:anywhere;padding:12px;border:1px solid #b9a99a;border-radius:12px;text-decoration:none;background:'+
-      (id===key?'#873f2d;color:white':'transparent;color:inherit')+'"><strong>'+escape(label)+'</strong><small style="display:block;margin-top:5px">'+
+const wallSettingsPrefix = 'memory-wall-details/';
+const wallThemeDefaults = {
+  activities:'Campus events', campus:'Everyday campus life', reunion:'Ten-year reunion',
+  farewell:'Graduation and farewell', 'off-campus':'Trips and catch-ups', people:'Classmate portraits',
+};
+const wallDetailFields = {name:['Name',100],theme:['Theme',120],description:['Description',500]};
+function memoryWallTabs(key, details) {
+  return '<nav aria-label="Memory walls" class="ws-tabs">'+
+    Object.entries(details).map(([id,{name,description}])=>'<a href="/admin/memory-walls?wall='+id+'"'+
+      (id===key?' aria-current="page"':'')+'><strong>'+escape(name)+'</strong><small>'+
       escape(description)+'</small></a>').join('')+'</nav>';
+}
+function memoryWallHeader(key, details) {
+  const current=details[key];
+  const fields=Object.entries(wallDetailFields).map(([name,[label,max]])=>{
+    const attrs=' name="'+name+'" maxlength="'+max+'" required';
+    const value=escape(current[name]);
+    return '<label>'+label+(name==='description'?'<textarea'+attrs+' rows="3">'+value+'</textarea>':
+      '<input'+attrs+' value="'+value+'">')+'</label>';
+  }).join('');
+  return '<style>'+studioCSS+'</style><p><a href="/admin">Back to admin</a></p>'+memoryWallTabs(key,details)+
+    '<header class="ws-heading"><h1 data-wall-name>'+escape(current.name)+'</h1><p data-wall-theme>'+
+    escape(current.theme)+'</p><p data-wall-description>'+escape(current.description)+'</p></header>'+
+    '<details class="ws-details"><summary>Edit wall details</summary>'+
+    form('/admin/memory-wall-details',field('wall',key)+field('revision',current.revision)+fields+
+      '<p role="status" class="ws-detail-status"></p>','Save wall details','data-wall-details')+'</details>'+
+    wallDownloadLink(key);
 }
 const wallPortraitSQL = `SELECT r.id,r.name,
   COALESCE((SELECT NULLIF(trim(value),'') FROM profile_fields WHERE member=r.id AND field='dorm' AND trim(value) NOT IN ('','null')),r.dorm) AS dorm,
@@ -1738,6 +1759,24 @@ async function route(req, env, record, setViewer, ctx) {
     if(!admin||post)return missing();
     return new Response(studioJS,{headers:{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'private, no-store'}});
   }
+  if(path==='/admin/memory-wall-details'){
+    if(!admin||!post) return missing();
+    const f=await data(), key=f.get('wall');
+    if(!Object.hasOwn(wallDetails,key)) return invalid('Unknown wall.');
+    const fields=Object.fromEntries(Object.keys(wallDetailFields).map(name=>[name,String(f.get(name)??'').trim()]));
+    for(const [name,[label,max]] of Object.entries(wallDetailFields))
+      if(!fields[name]||fields[name].length>max) return invalid(label+' must be between 1 and '+max+' characters.');
+    const setting=wallSettingsPrefix+key;
+    const previous=await one('SELECT value FROM settings WHERE key=?',setting);
+    const revision=parse(previous?.value).revision??0;
+    const conflict=()=>new Response('Another admin changed these details. Reload the wall before saving.',{status:409});
+    if(String(revision)!==f.get('revision')) return conflict();
+    const updated={...fields,revision:revision+1};
+    const result=await run(`INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key)
+      DO UPDATE SET value=excluded.value WHERE settings.value=?`,setting,JSON.stringify(updated),previous?.value??null);
+    if(!(result.meta?.changes??result.changes)) return conflict();
+    return req.headers.get('Accept')==='application/json'?json(updated):redirect('/admin/memory-walls?wall='+key);
+  }
   const wallDownload=/^\/admin\/memory-walls\/([a-z-]+)\.zip$/.exec(path);
   if (wallDownload || path==='/admin/memory-walls' || path==='/admin/memory-wall-layout') {
     const editing=path==='/admin/memory-wall-layout';
@@ -1756,9 +1795,8 @@ async function route(req, env, record, setViewer, ctx) {
       all(candidateSQL),
       all('SELECT r.id,r.name,r.dorm,rs.section FROM roster r LEFT JOIN roster_sections rs ON rs.member=r.id ORDER BY r.name'),
     ]);
-    const photos=rows.map(r=>({...r,themes:matchingWalls(r.album),people:JSON.parse(r.people)}));
-    const choices=photos.filter(p=>p.themes.length&&p.digest&&p.people.length);
-    const byId=new Map(choices.map(p=>[p.id,p]));
+    const photos=rows.map(r=>({...r,people:JSON.parse(r.people)}));
+    const byId=new Map(photos.map(p=>[p.id,p]));
     const rosterIds=roster.map(r=>r.id);
     const {slots,revisions}=wallLayouts(photos,rosterIds,saved);
 
@@ -1778,18 +1816,23 @@ async function route(req, env, record, setViewer, ctx) {
     }
     if(wallDownload) return downloadWall(env.MEDIA,key,slots[key].map(id=>byId.get(id)));
 
-    const navigation='<p><a href="/admin">Back to admin</a></p>'+memoryWallTabs(key)+wallDownloadLink(key);
+    const overrides=new Map((await all("SELECT key,value FROM settings WHERE key LIKE 'memory-wall-details/%'"))
+      .map(({key,value})=>[key,parse(value)]));
+    const details=Object.fromEntries(Object.entries(wallDetails).map(([id,[name,description]])=>[id,
+      {name,description,theme:wallThemeDefaults[id],revision:0,...overrides.get(wallSettingsPrefix+id)}]));
+    const navigation=memoryWallHeader(key,details)+studioScript;
     if(!people) return show('Memory Wall Studio',navigation+studioHTML({
-      key,roster,photos:choices.map(({id,digest,album,themes,people})=>({id,digest,album,themes,people})),
+      key,roster,photos:photos.map(({id,digest,album,album_id,uploader,people})=>
+        ({id,digest:digest||id,album,albumId:album_id,uploader,people})),
       initial:slots,revision:revisions[key],wallSize,
     }));
 
     const names=new Map(roster.map(r=>[r.id,r.name]));
     const report=wallCoverage(Object.values(slots).flat().map(id=>byId.get(id)).filter(Boolean),rosterIds);
-    const tiles=portraits.map(r=>'<figure style="margin:0;min-width:0">'+(wallPortraitKeys(r).length?'<img loading="lazy" decoding="async" style="width:100%;aspect-ratio:1;object-fit:cover" src="/admin/memory-wall-portrait?id='+r.id+'&w=96" alt="'+escape(r.name)+'">':'<div style="aspect-ratio:1;background:#ddd">Missing</div>')+'<figcaption style="font-size:10px;overflow-wrap:anywhere">'+escape(r.name)+'<br>'+escape([r.dorm,r.section?(String(r.section).toLowerCase().startsWith('section')?r.section:'Section '+r.section):''].filter(Boolean).join(' · '))+'</figcaption></figure>').join('');
+    const tiles=portraits.map(r=>'<figure style="margin:0;min-width:0">'+(wallPortraitKeys(r).length?'<img loading="lazy" decoding="async" style="width:100%;aspect-ratio:1;object-fit:cover" src="/admin/memory-wall-portrait?id='+r.id+'&w=96" alt="'+escape(r.name)+'">':'<div class="ws-portrait-placeholder">Missing</div>')+'<figcaption style="font-size:10px;overflow-wrap:anywhere">'+escape(r.name)+'<br>'+escape([r.dorm,r.section?(String(r.section).toLowerCase().startsWith('section')?r.section:'Section '+r.section):''].filter(Boolean).join(' · '))+'</figcaption></figure>').join('');
     const summary=portraits.filter(r=>wallPortraitKeys(r).length).length+' / '+portraits.length+' potential portraits · '+portraits.filter(r=>r.current_key).length+' contemporary sources';
     const missingNames=report.missing.map(id=>escape(names.get(id)||String(id))).join(', ');
-    return show('Memory walls','<h1>People wall</h1>'+navigation+'<p>'+summary+'</p><p>Overall thematic coverage: '+report.covered+' / '+report.roster+' · Twice: '+report.atLeastTwo+' · Three times: '+report.atLeastThree+'</p><div style="overflow:auto"><div style="min-width:720px;background:#eee6d7;padding:16px;color:#803f2e"><div style="display:grid;grid-template-columns:repeat(17,minmax(0,1fr));gap:4px">'+tiles+'</div><h3 style="text-align:center">IIMA · Class of 06</h3></div></div><details><summary>Unrepresented classmates ('+report.missing.length+')</summary><p>'+missingNames+'</p></details><details><summary>Album distribution</summary><ul>'+Object.entries(report.albums).map(([a,n])=>'<li>'+escape(a)+': '+n+'</li>').join('')+'</ul></details>');
+    return show('Memory Wall Studio',navigation+'<p>'+summary+'</p><p>Overall thematic coverage: '+report.covered+' / '+report.roster+' · Twice: '+report.atLeastTwo+' · Three times: '+report.atLeastThree+'</p><div style="overflow:auto"><div class="ws-people-wall"><div style="display:grid;grid-template-columns:repeat(17,minmax(0,1fr));gap:4px">'+tiles+'</div><h3 style="text-align:center">IIMA · Class of 06</h3></div></div><details><summary>Unrepresented classmates ('+report.missing.length+')</summary><p>'+missingNames+'</p></details><details><summary>Album distribution</summary><ul>'+Object.entries(report.albums).map(([a,n])=>'<li>'+escape(a)+': '+n+'</li>').join('')+'</ul></details>');
   }
   if(path==='/admin/memory-wall-portrait'){
     if(!admin || req.method!=='GET')return missing();

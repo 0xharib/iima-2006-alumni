@@ -21,22 +21,23 @@ export const wallDetails = {
  'off-campus':['Trips & Meetups','Class trips, off-campus memories and later meetups'],
  people:['People wall','Classmate portraits with dorm and section'],
 };
-export const matchingWalls = album => [classify(album), extraTheme(album)].filter(Boolean);
-const extraTheme = album => Object.keys(extraThemes).find(k=>extraThemes[k].test((album||'').trim()));
 
-export const candidateSQL = `SELECT u.id,u.digest,u.object_key,u.type,u.post,COALESCE(a.title, NULLIF(u.caption,''), p.body) AS album,
+export const candidateSQL = `SELECT u.id,u.digest,u.object_key,u.type,p.author AS uploader,a.post AS album_id,
+ COALESCE(a.title,NULLIF(trim(u.caption),''),NULLIF(trim(p.body),''),'Photo') AS album,
  s.width,s.height,s.faces AS face_count,
+ EXISTS(SELECT 1 FROM roster r WHERE lower(trim(r.name))='sachin kumar suman' AND
+   (p.subject=r.id OR EXISTS(SELECT 1 FROM memory_about m WHERE m.post=p.id AND m.kind='person' AND m.target=CAST(r.id AS TEXT)))) AS memorial,
  (SELECT max(f.size) FROM faces f WHERE f.media=s.media AND f.score>=0.6) AS largest_face,
  (SELECT avg((json_extract(f.box,'$[1]')+json_extract(f.box,'$[3]'))/2.0) FROM faces f WHERE f.media=s.media AND f.score>=0.6) AS face_y,
  (SELECT json_group_array(DISTINCT CAST(t.target AS INTEGER)) FROM active_photo_tags t JOIN roster r ON r.id=CAST(t.target AS INTEGER) WHERE t.post=u.post AND t.media='post/'||u.id AND t.kind='person') AS people
  FROM active_uploads u JOIN posts p ON p.id=u.post
  LEFT JOIN memory_albums a ON a.post=p.id
  LEFT JOIN face_scans s ON s.media='post/'||u.id AND s.status='done'
- WHERE p.hidden=0 AND (p.topic IS NULL OR EXISTS(SELECT 1 FROM topics t WHERE t.id=p.topic AND t.hidden=0)) AND (a.post IS NULL OR EXISTS(SELECT 1 FROM json_each(a.photo_order) j WHERE j.value=u.id)) AND NOT EXISTS(SELECT 1 FROM roster r WHERE lower(trim(r.name))='sachin kumar suman' AND (p.subject=r.id OR EXISTS(SELECT 1 FROM memory_about m WHERE m.post=p.id AND m.kind='person' AND m.target=CAST(r.id AS TEXT))))`;
+ WHERE p.hidden=0 AND (p.topic IS NULL OR EXISTS(SELECT 1 FROM topics t WHERE t.id=p.topic AND t.hidden=0)) AND (a.post IS NULL OR EXISTS(SELECT 1 FROM json_each(a.photo_order) j WHERE j.value=u.id))`;
 export function selectWalls(rows, roster, limit=wallSize, {keys=Object.keys(themes), themeFor=classify, existing=[]}={}) {
  const walls=Object.fromEntries(keys.map(k=>[k,[]]));
  const counts=new Map(roster.map(id=>[Number(id),0])), used=new Set(existing.map(photo=>photo.digest)), albums=new Map();
- const candidates=rows.map(r=>({...r,theme:themeFor(r.album),people:[...new Set(typeof r.people==='string'?JSON.parse(r.people):r.people||[])].map(Number).filter(id=>counts.has(id))})).filter(r=>r.theme&&r.digest&&r.people.length>0&&(!(r.width&&r.height)||Math.min(r.width,r.height)>=400)).sort((a,b)=>a.id.localeCompare(b.id));
+ const candidates=rows.map(r=>({...r,theme:themeFor(r.album),people:[...new Set(typeof r.people==='string'?JSON.parse(r.people):r.people||[])].map(Number).filter(id=>counts.has(id))})).filter(r=>!r.memorial&&r.theme&&r.digest&&r.people.length>0&&(!(r.width&&r.height)||Math.min(r.width,r.height)>=400)).sort((a,b)=>a.id.localeCompare(b.id));
  for(const photo of existing) for(const id of photo.people) if(counts.has(id)) counts.set(id,counts.get(id)+1);
  const group=r=>Math.max(r.people.length,r.face_count||0);
  const convo=r=>/^convo 2006/i.test(r.album);

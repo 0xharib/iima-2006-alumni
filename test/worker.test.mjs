@@ -1505,10 +1505,14 @@ test('memory wall downloads use saved slot numbers and require admin access',asy
  env.MEDIA.get=async (key,options)=>meta(key)&&options?.onlyIf?.etagMatches===key
   ? {...meta(key),body:new Blob([originals.get(key)]).stream()} : null;
  sqlite.exec(`
-   INSERT INTO posts(id,author,body,created) VALUES ('farewell',1,'Convo 2006',0),('trip',1,'Trips',0);
+   INSERT INTO posts(id,author,body,created) VALUES ('farewell',1,'Convo 2006',0),('trip',2,'Recently uploaded',0),('hidden-wall-album',2,'Hidden',0);
+   UPDATE posts SET hidden=1 WHERE id='hidden-wall-album';
    INSERT INTO uploads VALUES ('a',1,'farewell.jpg','image/jpeg','a-digest','','farewell',0),
-     ('b',1,'trip.png','image/png','b-digest','','trip',0);
-   INSERT INTO photo_tags(post,media,kind,target) VALUES ('farewell','post/a','person','2'),('trip','post/b','person','2');
+     ('b',2,'trip.png','image/png','b-digest','','trip',0),
+     ('hidden-photo',2,'hidden.png','image/png','hidden-digest','','hidden-wall-album',0);
+   INSERT INTO memory_albums VALUES ('trip','An unthemed album','b','["b"]'),
+     ('hidden-wall-album','Hidden album','hidden-photo','["hidden-photo"]');
+   INSERT INTO photo_tags(post,media,kind,target) VALUES ('farewell','post/a','person','2');
    UPDATE profile_seeds SET review_status='approved' WHERE roster_id=2;
    INSERT INTO profile_fields VALUES (1,'nowPhotoObject','unavailable.jpg'),(2,'nowPhotoObject','stale.jpg');
    CREATE TABLE memory_wall_layout (id INTEGER PRIMARY KEY,revision INTEGER NOT NULL,payload TEXT NOT NULL);
@@ -1519,6 +1523,14 @@ test('memory wall downloads use saved slot numbers and require admin access',asy
   const html=await body(await call('/admin/memory-walls?wall='+key,admin));
   assert.equal((html.match(/href="\/admin\/memory-walls\?wall=/g)||[]).length,6);
   assert.ok(html.includes('href="'+download+key+'.zip"'));
+  if(key==='farewell'){
+   const data=JSON.parse(html.match(/id="wall-data">([^<]+)/)[1]);
+   assert.deepEqual(data.photos.find(p=>p.id==='b'),{
+    id:'b',digest:'b-digest',album:'An unthemed album',albumId:'trip',uploader:2,people:[],
+   });
+   assert.ok(!data.photos.some(p=>p.id==='hidden-photo'));
+   assert.ok(!Object.values(data.initial).flat().includes('b'));
+  }
  }
  assert.equal((await call(download+'farewell.zip')).status,303);
  assert.equal((await call(download+'farewell.zip',member)).status,404);
@@ -1564,4 +1576,24 @@ test('memory wall downloads use saved slot numbers and require admin access',asy
  assert.deepEqual(await entries(await call(download+'people.zip',admin)),[['002.jpg','classmate original']]);
  originals.delete('trip.png');
  assert.equal((await call(download+'farewell.zip',admin)).status,409);
+});
+
+test('admins can edit wall details without changing its URL or layout',async()=>{
+ const {call,session,sqlite}=fixture();
+ const admin=await session(1,'aaaa'), member=await session(2,'bbbb');
+ const path='/admin/memory-wall-details';
+ const details={wall:'people',revision:'0',name:'Our Batch & Friends',theme:'Then and Now',description:'Classmate portraits from across the years'};
+ const headers={Accept:'application/json'};
+ assert.equal((await call(path,member,details,headers)).status,404);
+ assert.equal((await call(path,admin,{...details,theme:'  '},headers)).status,400);
+ const saved=await call(path,admin,details,headers);
+ assert.equal(saved.status,200);
+ assert.deepEqual(await saved.json(),{name:details.name,theme:details.theme,description:details.description,revision:1});
+ assert.equal((await call(path,admin,details,headers)).status,409);
+ const people=await body(await call('/admin/memory-walls?wall=people',admin));
+ assert.match(people,/<h1 data-wall-name>Our Batch &amp; Friends<\/h1>/);
+ assert.match(people,/<p data-wall-theme>Then and Now<\/p>/);
+ assert.match(people,/href="\/admin\/memory-walls\/people.zip"/);
+ assert.match(await body(await call('/admin/memory-walls?wall=campus',admin)),/Our Batch &amp; Friends/);
+ assert.equal(sqlite.prepare('SELECT count(*) AS n FROM memory_wall_layout').get().n,0);
 });
